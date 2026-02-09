@@ -22,6 +22,10 @@
 
 AgentVault lets AI agents like OpenClaw securely access credentials from your password manager (1Password, Bitwarden) while providing complete transparency and audit trails. Passwords are never exposed—only usernames—and every action is logged for accountability.
 
+<div align="center">
+  <img src="screenshots/demo.gif" alt="AgentVault Demo" width="800"/>
+</div>
+
 ## Quick Start
 
 ```bash
@@ -119,6 +123,10 @@ npm run tauri dev
 
 # Database location
 ~/Library/Application Support/agentvault/agentvault.db
+
+# Generate mock data for screenshots/demos
+cd examples/mock-data
+node generate-mock-data.js
 ```
 
 ## Project Structure

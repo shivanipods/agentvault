@@ -1,0 +1,89 @@
+<svg width="800" height="600" viewBox="0 0 800 600" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background -->
+  <rect width="800" height="600" fill="#1a1f2e"/>
+
+  <!-- Title -->
+  <text x="400" y="60" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="42" font-weight="700" fill="#ffffff" text-anchor="middle" letter-spacing="-1">
+    How AgentVault Works
+  </text>
+
+  <!-- Step 1 -->
+  <g transform="translate(100, 120)">
+    <circle cx="40" cy="40" r="40" fill="#F47B52" opacity="0.2"/>
+    <text x="40" y="52" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="32" font-weight="700" fill="#F47B52" text-anchor="middle">1</text>
+
+    <text x="110" y="35" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="24" font-weight="600" fill="#ffffff">
+      Connect Password Manager
+    </text>
+    <text x="110" y="60" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="16" fill="#9CA3AF">
+      1Password, Bitwarden via CLI
+    </text>
+  </g>
+
+  <!-- Arrow -->
+  <path d="M 140 210 L 140 240" stroke="#6B7280" stroke-width="3" stroke-dasharray="5,5"/>
+  <polygon points="140,250 135,240 145,240" fill="#6B7280"/>
+
+  <!-- Step 2 -->
+  <g transform="translate(100, 260)">
+    <circle cx="40" cy="40" r="40" fill="#F47B52" opacity="0.2"/>
+    <text x="40" y="52" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="32" font-weight="700" fill="#F47B52" text-anchor="middle">2</text>
+
+    <text x="110" y="35" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="24" font-weight="600" fill="#ffffff">
+      Agent Requests Credentials
+    </text>
+    <text x="110" y="60" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="16" fill="#9CA3AF">
+      Via REST API (localhost:3456)
+    </text>
+  </g>
+
+  <!-- Arrow -->
+  <path d="M 140 350 L 140 380" stroke="#6B7280" stroke-width="3" stroke-dasharray="5,5"/>
+  <polygon points="140,390 135,380 145,380" fill="#6B7280"/>
+
+  <!-- Step 3 -->
+  <g transform="translate(100, 400)">
+    <circle cx="40" cy="40" r="40" fill="#F47B52" opacity="0.2"/>
+    <text x="40" y="52" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="32" font-weight="700" fill="#F47B52" text-anchor="middle">3</text>
+
+    <text x="110" y="35" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="24" font-weight="600" fill="#ffffff">
+      Username Returned Only
+    </text>
+    <text x="110" y="60" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="16" fill="#9CA3AF">
+      Password stays hidden ✨
+    </text>
+  </g>
+
+  <!-- Right side - Security features -->
+  <rect x="460" y="120" width="280" height="360" rx="12" fill="#2c3340" stroke="#F47B52" stroke-width="2"/>
+
+  <text x="600" y="165" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="20" font-weight="600" fill="#F47B52" text-anchor="middle">
+    🔒 Security Built-In
+  </text>
+
+  <g transform="translate(490, 200)">
+    <text x="0" y="20" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="16" fill="#E5E7EB">
+      ✓ Passwords never exposed
+    </text>
+    <text x="0" y="60" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="16" fill="#E5E7EB">
+      ✓ All actions logged
+    </text>
+    <text x="0" y="100" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="16" fill="#E5E7EB">
+      ✓ Localhost only
+    </text>
+    <text x="0" y="140" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="16" fill="#E5E7EB">
+      ✓ Agent accountability
+    </text>
+    <text x="0" y="180" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="16" fill="#E5E7EB">
+      ✓ Complete audit trails
+    </text>
+    <text x="0" y="220" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="16" fill="#E5E7EB">
+      ✓ No cloud dependencies
+    </text>
+  </g>
+
+  <!-- Footer -->
+  <text x="400" y="570" font-family="'SF Pro Display', -apple-system, system-ui, sans-serif" font-size="14" fill="#6B7280" text-anchor="middle">
+    github.com/shivanipods/agentvault
+  </text>
+</svg>

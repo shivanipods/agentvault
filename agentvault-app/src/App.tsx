@@ -498,24 +498,6 @@ function AnalyticsView() {
       {/* Overview Metrics */}
       <div className="analytics-metrics">
         <div className="metric-card">
-          <svg className="metric-icon" width="36" height="36" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <rect x="50" y="60" width="100" height="100" rx="15" stroke="#F47B52" strokeWidth="10" fill="none"/>
-            <circle cx="80" cy="100" r="12" fill="#F47B52"/>
-            <circle cx="120" cy="100" r="12" fill="#F47B52"/>
-            <line x1="100" y1="60" x2="100" y2="30" stroke="#F47B52" strokeWidth="8" strokeLinecap="round"/>
-            <circle cx="100" cy="25" r="8" fill="#F47B52"/>
-            <line x1="75" y1="130" x2="125" y2="130" stroke="#F47B52" strokeWidth="8" strokeLinecap="round"/>
-          </svg>
-          <div className="metric-content">
-            <h3 className="metric-label">Active Agents</h3>
-            <p className="metric-value">{analytics?.total_agents || 0}</p>
-          </div>
-        </div>
-        <div className="metric-card">
-          <svg className="metric-icon" width="36" height="36" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <circle cx="100" cy="100" r="70" stroke="#F47B52" strokeWidth="10" fill="none"/>
-            <text x="100" y="120" fontSize="80" fontWeight="bold" fill="#F47B52" textAnchor="middle">$</text>
-          </svg>
           <div className="metric-content">
             <h3 className="metric-label">Total Spending</h3>
             <p className="metric-value">
@@ -527,81 +509,79 @@ function AnalyticsView() {
           </div>
         </div>
         <div className="metric-card">
-          <svg className="metric-icon" width="36" height="36" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M 40 60 L 100 20 L 160 60 L 160 160 L 40 160 Z" stroke="#F47B52" strokeWidth="10" fill="none" strokeLinejoin="round"/>
-            <rect x="80" y="100" width="40" height="50" stroke="#F47B52" strokeWidth="8" fill="none"/>
-            <line x1="70" y1="80" x2="130" y2="80" stroke="#F47B52" strokeWidth="6" strokeLinecap="round"/>
-          </svg>
           <div className="metric-content">
-            <h3 className="metric-label">Total Actions</h3>
+            <h3 className="metric-label">Actions Tracked</h3>
             <p className="metric-value">{analytics?.total_accesses || 0}</p>
+          </div>
+        </div>
+        <div className="metric-card">
+          <div className="metric-content">
+            <h3 className="metric-label">Active Agents</h3>
+            <p className="metric-value">{analytics?.total_agents || 0}</p>
           </div>
         </div>
       </div>
 
-      {/* Top Services */}
-      {analytics?.top_services && analytics.top_services.length > 0 && (
-        <div className="analytics-section">
-          <h3 className="section-title">Most Accessed Services</h3>
-          <div className="top-services">
-            {analytics.top_services.map((service: any, index: number) => (
-              <div key={service.service} className="service-stat">
-                <div className="service-stat-header">
-                  <div className="service-stat-info">
-                    <span className="service-stat-rank">#{index + 1}</span>
-                    <span className="service-stat-icon">{getServiceIcon(service.service)}</span>
-                    <span className="service-stat-name">{service.service}</span>
-                  </div>
-                  <span className="service-stat-count">{service.access_count} accesses</span>
-                </div>
-                <div className="service-stat-bar">
-                  <div
-                    className="service-stat-fill"
-                    style={{
-                      width: `${(service.access_count / analytics.top_services[0].access_count) * 100}%`
-                    }}
-                  ></div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* Two Column Layout for Agents and Services */}
+      <div className="analytics-grid">
+        {/* Active Agents */}
+        {analytics?.active_agents && analytics.active_agents.length > 0 && (
+          <div className="analytics-section">
+            <h3 className="section-title">Agents</h3>
+            <div className="agents-list">
+              {analytics.active_agents.slice(0, 5).map((agent: any) => {
+                // Calculate spending for this agent
+                const agentSpending = analytics?.recent_activity
+                  ?.filter((log: any) => log.agent_id === agent.agent_id && log.amount)
+                  .reduce((sum: number, log: any) => sum + (log.amount || 0), 0) || 0;
 
-      {/* Active Agents */}
-      {analytics?.active_agents && analytics.active_agents.length > 0 && (
-        <div className="analytics-section">
-          <h3 className="section-title">Active Agents</h3>
-          <div className="agents-list">
-            {analytics.active_agents.map((agent: any) => (
-              <div key={agent.agent_id} className="agent-card">
-                <svg className="agent-avatar" width="48" height="48" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  <rect x="50" y="60" width="100" height="100" rx="15" stroke="white" strokeWidth="10" fill="none"/>
-                  <circle cx="80" cy="100" r="12" fill="white"/>
-                  <circle cx="120" cy="100" r="12" fill="white"/>
-                  <line x1="100" y1="60" x2="100" y2="30" stroke="white" strokeWidth="8" strokeLinecap="round"/>
-                  <circle cx="100" cy="25" r="8" fill="white"/>
-                  <line x1="75" y1="130" x2="125" y2="130" stroke="white" strokeWidth="8" strokeLinecap="round"/>
-                </svg>
-                <div className="agent-info">
-                  <h4 className="agent-name">{agent.agent_name}</h4>
-                  <p className="agent-id">{agent.agent_id}</p>
-                </div>
-                <div className="agent-stats">
-                  <div className="agent-stat">
-                    <span className="agent-stat-value">{agent.total_accesses}</span>
-                    <span className="agent-stat-label">accesses</span>
+                return (
+                  <div key={agent.agent_id} className="agent-row">
+                    <div className="agent-info">
+                      <h4 className="agent-name">{agent.agent_name}</h4>
+                      <p className="agent-meta">{agent.total_accesses} actions • {agent.services_accessed.length} services</p>
+                    </div>
+                    <div className="agent-amount">${agentSpending.toFixed(2)}</div>
                   </div>
-                  <div className="agent-stat">
-                    <span className="agent-stat-value">{agent.services_accessed.length}</span>
-                    <span className="agent-stat-label">services</span>
-                  </div>
-                </div>
-              </div>
-            ))}
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+
+        {/* Top Passwords */}
+        {analytics?.top_services && analytics.top_services.length > 0 && (
+          <div className="analytics-section">
+            <h3 className="section-title">Top Passwords</h3>
+            <div className="services-bars">
+              {analytics.top_services.slice(0, 5).map((service: any) => {
+                // Calculate spending for this password/service
+                const serviceSpending = analytics?.recent_activity
+                  ?.filter((log: any) => log.service === service.service && log.amount)
+                  .reduce((sum: number, log: any) => sum + (log.amount || 0), 0) || 0;
+                const maxSpending = Math.max(...analytics.top_services.map((s: any) =>
+                  analytics?.recent_activity
+                    ?.filter((log: any) => log.service === s.service && log.amount)
+                    .reduce((sum: number, log: any) => sum + (log.amount || 0), 0) || 0
+                ));
+
+                return (
+                  <div key={service.service} className="service-bar-item">
+                    <div className="service-bar-label">{service.service}</div>
+                    <div className="service-bar-track">
+                      <div
+                        className="service-bar-fill"
+                        style={{ width: `${(serviceSpending / maxSpending) * 100}%` }}
+                      ></div>
+                    </div>
+                    <div className="service-bar-value">${serviceSpending.toFixed(0)}</div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* Recent Activity */}
       {analytics?.recent_activity && analytics.recent_activity.length > 0 && (

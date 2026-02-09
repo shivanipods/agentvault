@@ -547,6 +547,20 @@ body {
     height: auto;
   }
 
+  .analytics-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .service-bar-label {
+    width: 80px;
+    font-size: 13px;
+  }
+
+  .service-bar-value {
+    width: 50px;
+    font-size: 13px;
+  }
+
   .nav {
     padding: 8px;
   }
@@ -630,13 +644,66 @@ body {
   line-height: 1;
 }
 
+.analytics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
 .analytics-section {
   background: var(--bg-primary);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 32px;
-  margin-bottom: 24px;
   box-shadow: var(--card-shadow);
+}
+
+.analytics-section:not(:last-child) {
+  margin-bottom: 0;
+}
+
+.services-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.service-bar-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.service-bar-label {
+  width: 100px;
+  font-size: 14px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.service-bar-track {
+  flex: 1;
+  height: 20px;
+  background: var(--bg-secondary);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.service-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 10px;
+  transition: width 0.3s ease;
+}
+
+.service-bar-value {
+  width: 60px;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex-shrink: 0;
 }
 
 .section-title {
@@ -714,6 +781,40 @@ body {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 16px;
+}
+
+.agent-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-row:last-child {
+  border-bottom: none;
+}
+
+.agent-row .agent-info {
+  flex: 1;
+}
+
+.agent-row .agent-name {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.agent-row .agent-meta {
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.agent-row .agent-amount {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent);
 }
 
 .agent-card {
