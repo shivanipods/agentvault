@@ -27,26 +27,3 @@ pub trait CredentialProvider: Send + Sync {
     /// Fetch actual credentials (internal use only, never exposed to agents)
     async fn get_credentials(&self, service: &str) -> Result<Credentials>;
 }
-
-/// Repository pattern - storage is pluggable (SQLite, Postgres, etc.)
-#[async_trait]
-pub trait AgentRepository: Send + Sync {
-    async fn get_agent(&self, agent_id: &str) -> Result<Option<crate::core::models::Agent>>;
-    async fn save_agent(&self, agent: &crate::core::models::Agent) -> Result<()>;
-    async fn list_agents(&self) -> Result<Vec<crate::core::models::Agent>>;
-    async fn delete_agent(&self, agent_id: &str) -> Result<()>;
-}
-
-#[async_trait]
-pub trait SessionRepository: Send + Sync {
-    async fn create_session(&self, session: &crate::core::models::Session) -> Result<()>;
-    async fn get_session(&self, session_id: &str) -> Result<Option<crate::core::models::Session>>;
-    async fn delete_session(&self, session_id: &str) -> Result<()>;
-    async fn cleanup_expired(&self) -> Result<usize>;
-}
-
-#[async_trait]
-pub trait UsageRepository: Send + Sync {
-    async fn record_access(&self, agent_id: &str, service: &str, amount: Option<f64>) -> Result<()>;
-    async fn get_usage(&self, agent_id: &str, service: &str, period: &str) -> Result<crate::core::models::UsageStats>;
-}
