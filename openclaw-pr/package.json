@@ -1,0 +1,27 @@
+{
+  "name": "@openclaw/agentvault-skill",
+  "version": "1.0.0",
+  "description": "Secure credential management and action tracking for OpenClaw agents",
+  "main": "agentvault-skill.js",
+  "keywords": [
+    "openclaw",
+    "credentials",
+    "security",
+    "agent",
+    "tracking",
+    "analytics"
+  ],
+  "author": "AgentVault Contributors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yourusername/agentvault"
+  },
+  "bugs": {
+    "url": "https://github.com/yourusername/agentvault/issues"
+  },
+  "homepage": "https://github.com/yourusername/agentvault#readme",
+  "peerDependencies": {
+    "node-fetch": "^2.6.0"
+  }
+}
