@@ -18,10 +18,18 @@ function App() {
   const [services, setServices] = useState<Service[]>([]);
   const [loading, setLoading] = useState(true);
   const [currentView, setCurrentView] = useState<'overview' | 'services' | 'analytics'>('overview');
+  const [contextsLoaded, setContextsLoaded] = useState(false);
 
   useEffect(() => {
     loadData();
   }, []);
+
+  // Lazy load contexts when Services view is active
+  useEffect(() => {
+    if (currentView === 'services' && services.length > 0 && !contextsLoaded) {
+      loadContexts();
+    }
+  }, [currentView, services.length, contextsLoaded]);
 
   const loadData = async () => {
     try {
@@ -38,24 +46,47 @@ function App() {
         const servicesRes = await fetch(`${API_BASE}/services`);
         const servicesData = await servicesRes.json();
 
-        const servicesWithContext = await Promise.all(
-          servicesData.services.slice(0, 10).map(async (name: string) => {
-            try {
-              const contextRes = await fetch(`${API_BASE}/context/${encodeURIComponent(name)}`);
-              const context = await contextRes.json();
-              return { name, context };
-            } catch {
-              return { name };
-            }
-          })
-        );
-
-        setServices(servicesWithContext);
+        // Initialize with names only to render fast
+        const initialServices = servicesData.services.map((name: string) => ({ name }));
+        setServices(initialServices);
       }
       setLoading(false);
     } catch (error) {
       console.error('Failed to load:', error);
       setLoading(false);
+    }
+  };
+
+  const loadContexts = async () => {
+    setContextsLoaded(true); // Prevent re-entry
+    try {
+      // Only fetch context for the top 10 services to avoid performance hit
+      // This saves 10+ API calls and database logs on startup
+      const top10 = services.slice(0, 10);
+      const servicesWithContext = await Promise.all(
+        top10.map(async (service: Service) => {
+          try {
+            const contextRes = await fetch(`${API_BASE}/context/${encodeURIComponent(service.name)}`);
+            const context = await contextRes.json();
+            return { ...service, context };
+          } catch {
+            return service;
+          }
+        })
+      );
+
+      setServices(prev => {
+        const newServices = [...prev];
+        servicesWithContext.forEach(sc => {
+          const idx = newServices.findIndex(s => s.name === sc.name);
+          if (idx !== -1) {
+            newServices[idx] = sc;
+          }
+        });
+        return newServices;
+      });
+    } catch (error) {
+      console.error('Failed to load contexts:', error);
     }
   };
 
