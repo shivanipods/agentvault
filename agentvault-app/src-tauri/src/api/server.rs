@@ -129,6 +129,11 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
@@ -248,6 +253,11 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
@@ -427,4 +437,69 @@ fn _api_docs_json() -> HttpResponse {
             },
             "documentation": "https://github.com/yourusername/agentvault"
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, web, App};
+    use rusqlite::Connection;
+    use crate::db::schema;
+
+    #[actix_web::test]
+    async fn test_rate_limiting_enforcement() {
+        // Setup in-memory DB
+        let conn = Connection::open_in_memory().unwrap();
+        schema::create_tables(&conn).unwrap();
+        let repo = Arc::new(Repository::new(conn));
+
+        // Setup empty adapters
+        let adapters = Arc::new(AdapterManager::new().await);
+
+        // Setup rate limiter with VERY LOW limit for testing
+        // 5 requests per minute
+        let rate_limiter = RateLimiter::new(5, 100);
+
+        let state = web::Data::new(AppState {
+            adapters,
+            repo,
+            rate_limiter,
+        });
+
+        let app = test::init_service(
+            App::new()
+                .app_data(state.clone())
+                .route("/api/actions/report", web::post().to(report_action))
+        ).await;
+
+        let payload = serde_json::json!({
+            "service": "test-service",
+            "action": "test-action",
+            "success": true
+        });
+
+        // First 5 requests should succeed
+        for i in 1..=5 {
+            let req = test::TestRequest::post()
+                .uri("/api/actions/report")
+                .insert_header(("X-Agent-Id", "test-agent"))
+                .set_json(&payload)
+                .to_request();
+
+            let resp = test::call_service(&app, req).await;
+            assert_eq!(resp.status(), actix_web::http::StatusCode::OK, "Request {} should succeed", i);
+        }
+
+        // 6th request should fail with 429 Too Many Requests
+        let req = test::TestRequest::post()
+            .uri("/api/actions/report")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .set_json(&payload)
+            .to_request();
+
+        let resp = test::call_service(&app, req).await;
+
+        // Verify rate limiting is enforced
+        assert_eq!(resp.status(), actix_web::http::StatusCode::TOO_MANY_REQUESTS, "Request 6 should be rate limited");
+    }
 }
