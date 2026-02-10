@@ -91,17 +91,35 @@ async fn list_providers(state: web::Data<AppState>) -> HttpResponse {
     }))
 }
 
+#[derive(serde::Deserialize)]
+struct ListServicesQuery {
+    include_context: Option<bool>,
+    limit: Option<usize>,
+}
+
 // List all services from available providers
-async fn list_services(state: web::Data<AppState>) -> HttpResponse {
+async fn list_services(state: web::Data<AppState>, query: web::Query<ListServicesQuery>) -> HttpResponse {
     if let Some(provider) = state.adapters.get_any_provider() {
-        match provider.list_services().await {
-            Ok(services) => HttpResponse::Ok().json(serde_json::json!({
-                "services": services,
-                "provider": provider.id()
-            })),
-            Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
-                "error": e.to_string()
-            }))
+        if query.include_context == Some(true) {
+            match provider.list_services_with_context(query.limit).await {
+                Ok(services) => HttpResponse::Ok().json(serde_json::json!({
+                    "services": services,
+                    "provider": provider.id()
+                })),
+                Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
+                    "error": e.to_string()
+                }))
+            }
+        } else {
+            match provider.list_services().await {
+                Ok(services) => HttpResponse::Ok().json(serde_json::json!({
+                    "services": services,
+                    "provider": provider.id()
+                })),
+                Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
+                    "error": e.to_string()
+                }))
+            }
         }
     } else {
         HttpResponse::ServiceUnavailable().json(serde_json::json!({

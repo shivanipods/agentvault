@@ -24,6 +24,26 @@ pub trait CredentialProvider: Send + Sync {
     /// Get credential context (what agents see - no password!)
     async fn get_context(&self, service: &str) -> Result<CredentialContext>;
 
+    /// Get credential context for multiple services efficiently (batched)
+    /// Default implementation is sequential, but providers should override for parallelism
+    async fn list_services_with_context(&self, limit: Option<usize>) -> Result<Vec<CredentialContext>> {
+        let all_services = self.list_services().await?;
+        let services = if let Some(l) = limit {
+            all_services.into_iter().take(l).collect()
+        } else {
+            all_services
+        };
+
+        let mut contexts = Vec::new();
+        for service in services {
+            // Best effort - ignore errors for individual services to keep the list populated
+            if let Ok(ctx) = self.get_context(&service).await {
+                contexts.push(ctx);
+            }
+        }
+        Ok(contexts)
+    }
+
     /// Fetch actual credentials (internal use only, never exposed to agents)
     async fn get_credentials(&self, service: &str) -> Result<Credentials>;
 }

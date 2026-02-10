@@ -35,20 +35,16 @@ function App() {
       setProviders(providersData.providers || []);
 
       if (providersData.providers?.length > 0) {
-        const servicesRes = await fetch(`${API_BASE}/services`);
+        // Fetch services with context directly, limited to 10
+        // Optimized to avoid N+1 problem
+        const servicesRes = await fetch(`${API_BASE}/services?include_context=true&limit=10`);
         const servicesData = await servicesRes.json();
 
-        const servicesWithContext = await Promise.all(
-          servicesData.services.slice(0, 10).map(async (name: string) => {
-            try {
-              const contextRes = await fetch(`${API_BASE}/context/${encodeURIComponent(name)}`);
-              const context = await contextRes.json();
-              return { name, context };
-            } catch {
-              return { name };
-            }
-          })
-        );
+        // Backend returns an array of CredentialContext objects
+        const servicesWithContext = servicesData.services.map((ctx: any) => ({
+          name: ctx.domain,
+          context: ctx
+        }));
 
         setServices(servicesWithContext);
       }
