@@ -129,6 +129,11 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
@@ -248,6 +253,11 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
@@ -427,4 +437,69 @@ fn _api_docs_json() -> HttpResponse {
             },
             "documentation": "https://github.com/yourusername/agentvault"
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, http};
+    use rusqlite::Connection;
+
+    #[actix_web::test]
+    async fn test_rate_limiting_enforcement() {
+        // Setup in-memory DB
+        let conn = Connection::open_in_memory().unwrap();
+        schema::create_tables(&conn).unwrap();
+        let repo = Arc::new(Repository::new(conn));
+
+        // Setup empty adapters
+        let adapters = Arc::new(AdapterManager::new().await);
+
+        // Strict rate limiter: 2 req/min
+        let rate_limiter = RateLimiter::new(2, 10);
+
+        let state = web::Data::new(AppState {
+            adapters,
+            repo,
+            rate_limiter,
+        });
+
+        let app = test::init_service(
+            App::new()
+                .app_data(state.clone())
+                .route("/api/context/{service}", web::get().to(get_context))
+        ).await;
+
+        // Request 1: OK (but fails logic due to no providers)
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_ne!(resp.status(), http::StatusCode::TOO_MANY_REQUESTS);
+
+        // Request 2: OK
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_ne!(resp.status(), http::StatusCode::TOO_MANY_REQUESTS);
+
+        // Request 3: BLOCKED (429)
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), http::StatusCode::TOO_MANY_REQUESTS);
+
+        // Other agent: OK
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "other-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_ne!(resp.status(), http::StatusCode::TOO_MANY_REQUESTS);
+    }
 }
