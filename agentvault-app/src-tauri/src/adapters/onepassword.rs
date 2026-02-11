@@ -1,20 +1,32 @@
 use async_trait::async_trait;
-use std::process::Command;
+use tokio::process::Command;
+use tokio::sync::RwLock;
 use std::collections::HashMap;
+use std::time::{Instant, Duration};
 use crate::core::{CredentialProvider, Credentials, CredentialContext};
 use crate::utils::{Result, AgentVaultError};
 
-pub struct OnePasswordAdapter;
+struct CacheEntry {
+    timestamp: Instant,
+    items: Vec<serde_json::Value>,
+}
+
+pub struct OnePasswordAdapter {
+    cache: RwLock<Option<CacheEntry>>,
+}
 
 impl OnePasswordAdapter {
     pub fn new() -> Self {
-        Self
+        Self {
+            cache: RwLock::new(None),
+        }
     }
 
-    fn execute_op(&self, args: &[&str]) -> Result<String> {
+    async fn execute_op(&self, args: &[&str]) -> Result<String> {
         let output = Command::new("op")
             .args(args)
             .output()
+            .await
             .map_err(|e| {
                 // Check if 'op' command is not found
                 if e.kind() == std::io::ErrorKind::NotFound {
@@ -49,6 +61,41 @@ impl OnePasswordAdapter {
 
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
     }
+
+    async fn get_cached_items(&self) -> Result<Vec<serde_json::Value>> {
+        // 1. Try to read from cache (fast path)
+        {
+            let cache = self.cache.read().await;
+            if let Some(entry) = &*cache {
+                if entry.timestamp.elapsed() < Duration::from_secs(300) { // 5 minutes cache
+                    return Ok(entry.items.clone());
+                }
+            }
+        }
+
+        // 2. Cache miss or expired - fetch fresh data
+        // Use write lock to update cache
+        let mut cache = self.cache.write().await;
+
+        // Double-check pattern: check again in case another thread updated it while we were waiting for write lock
+        if let Some(entry) = &*cache {
+            if entry.timestamp.elapsed() < Duration::from_secs(300) {
+                return Ok(entry.items.clone());
+            }
+        }
+
+        // Fetch from 1Password
+        let output = self.execute_op(&["item", "list", "--format=json"]).await?;
+        let items: Vec<serde_json::Value> = serde_json::from_str(&output)?;
+
+        // Update cache
+        *cache = Some(CacheEntry {
+            timestamp: Instant::now(),
+            items: items.clone(),
+        });
+
+        Ok(items)
+    }
 }
 
 #[async_trait]
@@ -66,8 +113,7 @@ impl CredentialProvider for OnePasswordAdapter {
     }
 
     async fn list_services(&self) -> Result<Vec<String>> {
-        let output = self.execute_op(&["item", "list", "--format=json"])?;
-        let items: Vec<serde_json::Value> = serde_json::from_str(&output)?;
+        let items = self.get_cached_items().await?;
 
         Ok(items
             .iter()
@@ -76,17 +122,18 @@ impl CredentialProvider for OnePasswordAdapter {
     }
 
     async fn has_credentials(&self, service: &str) -> Result<bool> {
-        match self.execute_op(&["item", "get", service, "--format=json"]) {
-            Ok(_) => Ok(true),
-            Err(_) => Ok(false),
-        }
+        // Use cached list first to avoid CLI call if possible
+        // Note: this is an approximation, but much faster.
+        // If strict check needed, we could fall back to `op item get`.
+        // But for UI "has credentials?" checks, list is sufficient.
+        let items = self.get_cached_items().await?;
+
+        Ok(items.iter().any(|item| item["title"].as_str() == Some(service)))
     }
 
     async fn get_context(&self, service: &str) -> Result<CredentialContext> {
-        // For service accounts, we need to search across all vaults
-        // First try to find the item ID from the list
-        let list_output = self.execute_op(&["item", "list", "--format=json"])?;
-        let items: Vec<serde_json::Value> = serde_json::from_str(&list_output)?;
+        // Use cached list to find item ID and Vault ID
+        let items = self.get_cached_items().await?;
 
         let item_data = items
             .iter()
@@ -99,7 +146,9 @@ impl CredentialProvider for OnePasswordAdapter {
         let item_id = item_data["id"].as_str().unwrap_or(service);
 
         // Get item with vault specified
-        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"])?;
+        // We still need to fetch the full item details (username/password)
+        // But we saved one "op item list" call!
+        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"]).await?;
         let item: serde_json::Value = serde_json::from_str(&output)?;
 
         let username = item["fields"]
@@ -121,9 +170,8 @@ impl CredentialProvider for OnePasswordAdapter {
     }
 
     async fn get_credentials(&self, service: &str) -> Result<Credentials> {
-        // For service accounts, find the item and vault first
-        let list_output = self.execute_op(&["item", "list", "--format=json"])?;
-        let items: Vec<serde_json::Value> = serde_json::from_str(&list_output)?;
+        // Use cached list to find item ID and Vault ID
+        let items = self.get_cached_items().await?;
 
         let item_data = items
             .iter()
@@ -135,7 +183,7 @@ impl CredentialProvider for OnePasswordAdapter {
         let vault_id = item_data["vault"]["id"].as_str().unwrap_or("");
         let item_id = item_data["id"].as_str().unwrap_or(service);
 
-        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"])?;
+        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"]).await?;
         let item: serde_json::Value = serde_json::from_str(&output)?;
 
         let fields = item["fields"].as_array()
