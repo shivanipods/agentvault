@@ -91,14 +91,61 @@ async fn list_providers(state: web::Data<AppState>) -> HttpResponse {
     }))
 }
 
+#[derive(serde::Deserialize)]
+struct ListServicesParams {
+    include_context: Option<bool>,
+    limit: Option<usize>,
+}
+
 // List all services from available providers
-async fn list_services(state: web::Data<AppState>) -> HttpResponse {
+async fn list_services(
+    state: web::Data<AppState>,
+    query: web::Query<ListServicesParams>,
+) -> HttpResponse {
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.list_services().await {
-            Ok(services) => HttpResponse::Ok().json(serde_json::json!({
-                "services": services,
-                "provider": provider.id()
-            })),
+            Ok(mut services) => {
+                if query.include_context.unwrap_or(false) {
+                    let limit = query.limit.unwrap_or(10).min(50); // Hard cap at 50
+                    if services.len() > limit {
+                        services.truncate(limit);
+                    }
+
+                    let mut handles = Vec::new();
+                    for service_name in &services {
+                        let provider = provider.clone();
+                        let service = service_name.clone();
+                        handles.push(tokio::spawn(async move {
+                            match provider.get_context(&service).await {
+                                Ok(ctx) => Some(serde_json::json!({
+                                    "name": service,
+                                    "context": ctx
+                                })),
+                                Err(_) => Some(serde_json::json!({
+                                    "name": service
+                                }))
+                            }
+                        }));
+                    }
+
+                    let mut results = Vec::new();
+                    for handle in handles {
+                        if let Ok(Some(res)) = handle.await {
+                            results.push(res);
+                        }
+                    }
+
+                    HttpResponse::Ok().json(serde_json::json!({
+                        "services": results,
+                        "provider": provider.id()
+                    }))
+                } else {
+                    HttpResponse::Ok().json(serde_json::json!({
+                        "services": services,
+                        "provider": provider.id()
+                    }))
+                }
+            },
             Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
                 "error": e.to_string()
             }))

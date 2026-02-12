@@ -35,22 +35,11 @@ function App() {
       setProviders(providersData.providers || []);
 
       if (providersData.providers?.length > 0) {
-        const servicesRes = await fetch(`${API_BASE}/services`);
+        // Bolt ⚡ Optimization: Fetch services AND context in a single request
+        // Reduces N+1 query problem (11 requests -> 1 request)
+        const servicesRes = await fetch(`${API_BASE}/services?include_context=true&limit=10`);
         const servicesData = await servicesRes.json();
-
-        const servicesWithContext = await Promise.all(
-          servicesData.services.slice(0, 10).map(async (name: string) => {
-            try {
-              const contextRes = await fetch(`${API_BASE}/context/${encodeURIComponent(name)}`);
-              const context = await contextRes.json();
-              return { name, context };
-            } catch {
-              return { name };
-            }
-          })
-        );
-
-        setServices(servicesWithContext);
+        setServices(servicesData.services);
       }
       setLoading(false);
     } catch (error) {
