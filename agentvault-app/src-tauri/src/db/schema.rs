@@ -18,7 +18,7 @@ pub fn init_database(db_path: Option<PathBuf>) -> Result<Connection> {
     Ok(conn)
 }
 
-fn create_tables(conn: &Connection) -> Result<()> {
+pub(crate) fn create_tables(conn: &Connection) -> Result<()> {
     // Agents table
     conn.execute(
         "CREATE TABLE IF NOT EXISTS agents (
