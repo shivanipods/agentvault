@@ -1,20 +1,39 @@
 use async_trait::async_trait;
-use std::process::Command;
 use std::collections::HashMap;
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tokio::process::Command;
+use std::time::{Duration, Instant};
 use crate::core::{CredentialProvider, Credentials, CredentialContext};
 use crate::utils::{Result, AgentVaultError};
 
-pub struct OnePasswordAdapter;
+// Cache for 60 seconds
+const CACHE_TTL: u64 = 60;
+
+type CachedItems = (Vec<serde_json::Value>, Instant);
+
+pub struct OnePasswordAdapter {
+    cache: Arc<Mutex<Option<CachedItems>>>,
+}
+
+impl Default for OnePasswordAdapter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl OnePasswordAdapter {
     pub fn new() -> Self {
-        Self
+        Self {
+            cache: Arc::new(Mutex::new(None)),
+        }
     }
 
-    fn execute_op(&self, args: &[&str]) -> Result<String> {
+    async fn execute_op(&self, args: &[&str]) -> Result<String> {
         let output = Command::new("op")
             .args(args)
             .output()
+            .await
             .map_err(|e| {
                 // Check if 'op' command is not found
                 if e.kind() == std::io::ErrorKind::NotFound {
@@ -36,7 +55,7 @@ impl OnePasswordAdapter {
             } else if err.contains("OP_SERVICE_ACCOUNT_TOKEN") {
                 "Service account token not configured. Set OP_SERVICE_ACCOUNT_TOKEN environment variable.".to_string()
             } else if err.contains("item not found") {
-                format!("Item not found in 1Password. Check the service name is correct.")
+                "Item not found in 1Password. Check the service name is correct.".to_string()
             } else {
                 format!("1Password error: {}", err.trim())
             };
@@ -48,6 +67,30 @@ impl OnePasswordAdapter {
         }
 
         Ok(String::from_utf8_lossy(&output.stdout).to_string())
+    }
+
+    async fn get_cached_items(&self) -> Result<Vec<serde_json::Value>> {
+        // Check cache first
+        {
+            let cache = self.cache.lock().await;
+            if let Some((items, timestamp)) = &*cache {
+                if timestamp.elapsed() < Duration::from_secs(CACHE_TTL) {
+                    return Ok(items.clone());
+                }
+            }
+        }
+
+        // Cache miss or expired
+        let output = self.execute_op(&["item", "list", "--format=json"]).await?;
+        let items: Vec<serde_json::Value> = serde_json::from_str(&output)?;
+
+        // Update cache
+        {
+            let mut cache = self.cache.lock().await;
+            *cache = Some((items.clone(), Instant::now()));
+        }
+
+        Ok(items)
     }
 }
 
@@ -66,8 +109,8 @@ impl CredentialProvider for OnePasswordAdapter {
     }
 
     async fn list_services(&self) -> Result<Vec<String>> {
-        let output = self.execute_op(&["item", "list", "--format=json"])?;
-        let items: Vec<serde_json::Value> = serde_json::from_str(&output)?;
+        // Use cached items instead of calling op directly
+        let items = self.get_cached_items().await?;
 
         Ok(items
             .iter()
@@ -76,21 +119,21 @@ impl CredentialProvider for OnePasswordAdapter {
     }
 
     async fn has_credentials(&self, service: &str) -> Result<bool> {
-        match self.execute_op(&["item", "get", service, "--format=json"]) {
-            Ok(_) => Ok(true),
-            Err(_) => Ok(false),
-        }
+        // Check cached list first - much faster than `op item get`
+        let items = self.get_cached_items().await?;
+        Ok(items
+            .iter()
+            .any(|item| item["title"].as_str() == Some(service) || item["id"].as_str() == Some(service)))
     }
 
     async fn get_context(&self, service: &str) -> Result<CredentialContext> {
         // For service accounts, we need to search across all vaults
-        // First try to find the item ID from the list
-        let list_output = self.execute_op(&["item", "list", "--format=json"])?;
-        let items: Vec<serde_json::Value> = serde_json::from_str(&list_output)?;
+        // Use cached items to find the ID and Vault ID
+        let items = self.get_cached_items().await?;
 
         let item_data = items
             .iter()
-            .find(|item| item["title"].as_str() == Some(service))
+            .find(|item| item["title"].as_str() == Some(service) || item["id"].as_str() == Some(service))
             .ok_or_else(|| AgentVaultError::CredentialNotFound {
                 service: service.to_string(),
             })?;
@@ -99,7 +142,7 @@ impl CredentialProvider for OnePasswordAdapter {
         let item_id = item_data["id"].as_str().unwrap_or(service);
 
         // Get item with vault specified
-        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"])?;
+        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"]).await?;
         let item: serde_json::Value = serde_json::from_str(&output)?;
 
         let username = item["fields"]
@@ -122,12 +165,12 @@ impl CredentialProvider for OnePasswordAdapter {
 
     async fn get_credentials(&self, service: &str) -> Result<Credentials> {
         // For service accounts, find the item and vault first
-        let list_output = self.execute_op(&["item", "list", "--format=json"])?;
-        let items: Vec<serde_json::Value> = serde_json::from_str(&list_output)?;
+        // Use cached items to find the ID and Vault ID
+        let items = self.get_cached_items().await?;
 
         let item_data = items
             .iter()
-            .find(|item| item["title"].as_str() == Some(service))
+            .find(|item| item["title"].as_str() == Some(service) || item["id"].as_str() == Some(service))
             .ok_or_else(|| AgentVaultError::CredentialNotFound {
                 service: service.to_string(),
             })?;
@@ -135,7 +178,7 @@ impl CredentialProvider for OnePasswordAdapter {
         let vault_id = item_data["vault"]["id"].as_str().unwrap_or("");
         let item_id = item_data["id"].as_str().unwrap_or(service);
 
-        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"])?;
+        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"]).await?;
         let item: serde_json::Value = serde_json::from_str(&output)?;
 
         let fields = item["fields"].as_array()
