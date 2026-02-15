@@ -59,7 +59,7 @@ pub async fn start_server() -> std::io::Result<()> {
     .await
 }
 
-fn configure_routes(cfg: &mut web::ServiceConfig) {
+pub fn configure_routes(cfg: &mut web::ServiceConfig) {
     cfg
         .route("/api", web::get().to(api_docs))
         .route("/api/health", web::get().to(health))
@@ -111,7 +111,7 @@ async fn list_services(state: web::Data<AppState>) -> HttpResponse {
 }
 
 // Get credential context for a service (what agents see)
-async fn get_context(
+pub async fn get_context(
     service: web::Path<String>,
     state: web::Data<AppState>,
     req: HttpRequest,
@@ -128,6 +128,11 @@ async fn get_context(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
@@ -221,7 +226,7 @@ async fn analytics_services(state: web::Data<AppState>) -> HttpResponse {
 
 // Action reporting endpoint
 #[derive(serde::Deserialize)]
-struct ActionReport {
+pub struct ActionReport {
     service: String,
     action: String,
     success: bool,
@@ -232,7 +237,7 @@ struct ActionReport {
     metadata: Option<serde_json::Value>,
 }
 
-async fn report_action(
+pub async fn report_action(
     req: HttpRequest,
     state: web::Data<AppState>,
     body: web::Json<ActionReport>,
@@ -248,6 +253,11 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
