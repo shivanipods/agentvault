@@ -59,6 +59,19 @@ pub async fn start_server() -> std::io::Result<()> {
     .await
 }
 
+fn check_rate_limit(req: &HttpRequest, state: &web::Data<AppState>) -> Result<(), HttpResponse> {
+    let agent_id = req
+        .headers()
+        .get("X-Agent-Id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("anonymous");
+
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return Err(HttpResponse::TooManyRequests().json(e.to_response()));
+    }
+    Ok(())
+}
+
 fn configure_routes(cfg: &mut web::ServiceConfig) {
     cfg
         .route("/api", web::get().to(api_docs))
@@ -84,7 +97,11 @@ async fn health() -> HttpResponse {
 }
 
 // List available credential providers
-async fn list_providers(state: web::Data<AppState>) -> HttpResponse {
+async fn list_providers(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    if let Err(res) = check_rate_limit(&req, &state) {
+        return res;
+    }
+
     let providers = state.adapters.list_available();
     HttpResponse::Ok().json(serde_json::json!({
         "providers": providers
@@ -92,7 +109,11 @@ async fn list_providers(state: web::Data<AppState>) -> HttpResponse {
 }
 
 // List all services from available providers
-async fn list_services(state: web::Data<AppState>) -> HttpResponse {
+async fn list_services(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    if let Err(res) = check_rate_limit(&req, &state) {
+        return res;
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.list_services().await {
             Ok(services) => HttpResponse::Ok().json(serde_json::json!({
@@ -116,6 +137,10 @@ async fn get_context(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> HttpResponse {
+    if let Err(res) = check_rate_limit(&req, &state) {
+        return res;
+    }
+
     // Extract agent info from headers
     let agent_id = req
         .headers()
@@ -174,7 +199,11 @@ async fn get_context(
 // Analytics endpoints
 
 // Get complete analytics summary
-async fn analytics_summary(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_summary(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    if let Err(res) = check_rate_limit(&req, &state) {
+        return res;
+    }
+
     match state.repo.get_analytics_summary() {
         Ok(summary) => HttpResponse::Ok().json(summary),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
@@ -184,7 +213,11 @@ async fn analytics_summary(state: web::Data<AppState>) -> HttpResponse {
 }
 
 // Get all agents with statistics
-async fn analytics_agents(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_agents(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    if let Err(res) = check_rate_limit(&req, &state) {
+        return res;
+    }
+
     match state.repo.get_agent_stats() {
         Ok(agents) => HttpResponse::Ok().json(serde_json::json!({
             "agents": agents
@@ -196,7 +229,11 @@ async fn analytics_agents(state: web::Data<AppState>) -> HttpResponse {
 }
 
 // Get recent activity log
-async fn analytics_activity(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_activity(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    if let Err(res) = check_rate_limit(&req, &state) {
+        return res;
+    }
+
     match state.repo.get_recent_activity(50) {
         Ok(activity) => HttpResponse::Ok().json(serde_json::json!({
             "activity": activity
@@ -208,7 +245,11 @@ async fn analytics_activity(state: web::Data<AppState>) -> HttpResponse {
 }
 
 // Get service statistics
-async fn analytics_services(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_services(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    if let Err(res) = check_rate_limit(&req, &state) {
+        return res;
+    }
+
     match state.repo.get_service_stats() {
         Ok(services) => HttpResponse::Ok().json(serde_json::json!({
             "services": services
@@ -237,6 +278,10 @@ async fn report_action(
     state: web::Data<AppState>,
     body: web::Json<ActionReport>,
 ) -> HttpResponse {
+    if let Err(res) = check_rate_limit(&req, &state) {
+        return res;
+    }
+
     let agent_id = req
         .headers()
         .get("X-Agent-Id")
