@@ -1,6 +1,6 @@
-use async_trait::async_trait;
-use crate::core::models::{Credentials, CredentialContext};
+use crate::core::models::{CredentialContext, Credentials};
 use crate::utils::Result;
+use async_trait::async_trait;
 
 /// Universal trait for credential providers (1Password, Bitwarden, Browser, etc.)
 /// Implementations are completely pluggable - add new providers without changing core logic
@@ -47,6 +47,12 @@ pub trait SessionRepository: Send + Sync {
 
 #[async_trait]
 pub trait UsageRepository: Send + Sync {
-    async fn record_access(&self, agent_id: &str, service: &str, amount: Option<f64>) -> Result<()>;
-    async fn get_usage(&self, agent_id: &str, service: &str, period: &str) -> Result<crate::core::models::UsageStats>;
+    async fn record_access(&self, agent_id: &str, service: &str, amount: Option<f64>)
+        -> Result<()>;
+    async fn get_usage(
+        &self,
+        agent_id: &str,
+        service: &str,
+        period: &str,
+    ) -> Result<crate::core::models::UsageStats>;
 }

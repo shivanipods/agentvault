@@ -1,14 +1,27 @@
-use actix_web::{web, App, HttpServer, HttpResponse, middleware, HttpRequest};
-use actix_cors::Cors;
-use std::sync::Arc;
 use crate::adapters::AdapterManager;
-use crate::db::{Repository, schema};
 use crate::api::rate_limiter::RateLimiter;
+use crate::db::{schema, Repository};
+use actix_cors::Cors;
+use actix_web::{middleware, web, App, HttpRequest, HttpResponse, HttpServer};
+use std::sync::Arc;
 
 pub struct AppState {
     pub adapters: Arc<AdapterManager>,
     pub repo: Arc<Repository>,
     pub rate_limiter: RateLimiter,
+}
+
+fn check_rate_limit(req: &HttpRequest, state: &web::Data<AppState>) -> Result<(), HttpResponse> {
+    let agent_id = req
+        .headers()
+        .get("X-Agent-Id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("anonymous");
+
+    match state.rate_limiter.check_limit(agent_id) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(HttpResponse::TooManyRequests().json(e.to_response())),
+    }
 }
 
 pub async fn start_server() -> std::io::Result<()> {
@@ -50,7 +63,7 @@ pub async fn start_server() -> std::io::Result<()> {
                         actix_web::http::header::HeaderName::from_static("x-agent-name"),
                     ])
                     .supports_credentials()
-                    .max_age(3600)
+                    .max_age(3600),
             )
             .configure(configure_routes)
     })
@@ -60,8 +73,7 @@ pub async fn start_server() -> std::io::Result<()> {
 }
 
 fn configure_routes(cfg: &mut web::ServiceConfig) {
-    cfg
-        .route("/api", web::get().to(api_docs))
+    cfg.route("/api", web::get().to(api_docs))
         .route("/api/health", web::get().to(health))
         .route("/api/providers", web::get().to(list_providers))
         .route("/api/services", web::get().to(list_services))
@@ -84,7 +96,11 @@ async fn health() -> HttpResponse {
 }
 
 // List available credential providers
-async fn list_providers(state: web::Data<AppState>) -> HttpResponse {
+async fn list_providers(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
+    if let Err(resp) = check_rate_limit(&req, &state) {
+        return resp;
+    }
+
     let providers = state.adapters.list_available();
     HttpResponse::Ok().json(serde_json::json!({
         "providers": providers
@@ -92,7 +108,11 @@ async fn list_providers(state: web::Data<AppState>) -> HttpResponse {
 }
 
 // List all services from available providers
-async fn list_services(state: web::Data<AppState>) -> HttpResponse {
+async fn list_services(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
+    if let Err(resp) = check_rate_limit(&req, &state) {
+        return resp;
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.list_services().await {
             Ok(services) => HttpResponse::Ok().json(serde_json::json!({
@@ -101,7 +121,7 @@ async fn list_services(state: web::Data<AppState>) -> HttpResponse {
             })),
             Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
                 "error": e.to_string()
-            }))
+            })),
         }
     } else {
         HttpResponse::ServiceUnavailable().json(serde_json::json!({
@@ -116,6 +136,10 @@ async fn get_context(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> HttpResponse {
+    if let Err(resp) = check_rate_limit(&req, &state) {
+        return resp;
+    }
+
     // Extract agent info from headers
     let agent_id = req
         .headers()
@@ -134,14 +158,10 @@ async fn get_context(
             Ok(context) => {
                 // Register agent and log access
                 let _ = state.repo.upsert_agent(agent_id, agent_name, None);
-                if let Err(e) = state.repo.log_access(
-                    agent_id,
-                    agent_name,
-                    &service,
-                    "context",
-                    true,
-                    None,
-                ) {
+                if let Err(e) = state
+                    .repo
+                    .log_access(agent_id, agent_name, &service, "context", true, None)
+                {
                     eprintln!("Failed to log access: {}", e);
                 }
 
@@ -174,48 +194,64 @@ async fn get_context(
 // Analytics endpoints
 
 // Get complete analytics summary
-async fn analytics_summary(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_summary(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
+    if let Err(resp) = check_rate_limit(&req, &state) {
+        return resp;
+    }
+
     match state.repo.get_analytics_summary() {
         Ok(summary) => HttpResponse::Ok().json(summary),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get analytics: {}", e)
-        }))
+        })),
     }
 }
 
 // Get all agents with statistics
-async fn analytics_agents(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_agents(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
+    if let Err(resp) = check_rate_limit(&req, &state) {
+        return resp;
+    }
+
     match state.repo.get_agent_stats() {
         Ok(agents) => HttpResponse::Ok().json(serde_json::json!({
             "agents": agents
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get agent stats: {}", e)
-        }))
+        })),
     }
 }
 
 // Get recent activity log
-async fn analytics_activity(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_activity(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
+    if let Err(resp) = check_rate_limit(&req, &state) {
+        return resp;
+    }
+
     match state.repo.get_recent_activity(50) {
         Ok(activity) => HttpResponse::Ok().json(serde_json::json!({
             "activity": activity
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get activity: {}", e)
-        }))
+        })),
     }
 }
 
 // Get service statistics
-async fn analytics_services(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_services(state: web::Data<AppState>, req: HttpRequest) -> HttpResponse {
+    if let Err(resp) = check_rate_limit(&req, &state) {
+        return resp;
+    }
+
     match state.repo.get_service_stats() {
         Ok(services) => HttpResponse::Ok().json(serde_json::json!({
             "services": services
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get service stats: {}", e)
-        }))
+        })),
     }
 }
 
@@ -237,6 +273,10 @@ async fn report_action(
     state: web::Data<AppState>,
     body: web::Json<ActionReport>,
 ) -> HttpResponse {
+    if let Err(resp) = check_rate_limit(&req, &state) {
+        return resp;
+    }
+
     let agent_id = req
         .headers()
         .get("X-Agent-Id")
@@ -253,8 +293,16 @@ async fn report_action(
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
 
     // Convert items vec to JSON string
-    let items_json = body.items.as_ref().map(|items| serde_json::to_string(items).ok()).flatten();
-    let metadata_json = body.metadata.as_ref().map(|m| serde_json::to_string(m).ok()).flatten();
+    let items_json = body
+        .items
+        .as_ref()
+        .map(|items| serde_json::to_string(items).ok())
+        .flatten();
+    let metadata_json = body
+        .metadata
+        .as_ref()
+        .map(|m| serde_json::to_string(m).ok())
+        .flatten();
 
     // Log the action
     match state.repo.log_action(
@@ -275,7 +323,7 @@ async fn report_action(
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to log action: {}", e)
-        }))
+        })),
     }
 }
 
@@ -371,9 +419,7 @@ X-Agent-Name: My Agent</pre>
 </html>
 "#;
 
-    HttpResponse::Ok()
-        .content_type("text/html")
-        .body(html)
+    HttpResponse::Ok().content_type("text/html").body(html)
 }
 
 fn _api_docs_json() -> HttpResponse {
@@ -427,4 +473,68 @@ fn _api_docs_json() -> HttpResponse {
             },
             "documentation": "https://github.com/yourusername/agentvault"
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapters::AdapterManager;
+    use crate::api::rate_limiter::RateLimiter;
+    use crate::db::Repository;
+    use actix_web::{test, web, App};
+    use rusqlite::Connection;
+    use std::sync::Arc;
+
+    #[actix_web::test]
+    async fn test_rate_limiting_enforcement() {
+        // Setup state
+        let conn = Connection::open_in_memory().unwrap();
+        let repo = Arc::new(Repository::new(conn));
+        let adapters = Arc::new(AdapterManager::new().await);
+        // Set low limit: 2 requests per minute
+        let rate_limiter = RateLimiter::new(2, 10);
+
+        let state = web::Data::new(AppState {
+            adapters,
+            repo,
+            rate_limiter,
+        });
+
+        // Create app
+        let app = test::init_service(
+            App::new()
+                .app_data(state.clone())
+                .configure(configure_routes),
+        )
+        .await;
+
+        // Request 1 - Should succeed
+        let req = test::TestRequest::get()
+            .uri("/api/providers")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert!(resp.status().is_success());
+
+        // Request 2 - Should succeed
+        let req = test::TestRequest::get()
+            .uri("/api/providers")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert!(resp.status().is_success());
+
+        // Request 3 - Should fail (Rate Limit Exceeded)
+        let req = test::TestRequest::get()
+            .uri("/api/providers")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+
+        // This assertion will fail initially
+        assert_eq!(
+            resp.status(),
+            actix_web::http::StatusCode::TOO_MANY_REQUESTS
+        );
+    }
 }
