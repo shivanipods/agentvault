@@ -107,7 +107,27 @@ impl Repository {
     /// Get all agents with their statistics
     pub fn get_agent_stats(&self) -> Result<Vec<AgentStats>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
+        Self::query_agent_stats(&conn, None)
+    }
+
+    fn query_agent_stats(conn: &Connection, limit: Option<i64>) -> Result<Vec<AgentStats>> {
+        let sql = if let Some(l) = limit {
+            format!(
+                "SELECT
+                    a.id,
+                    a.name,
+                    a.created_at,
+                    a.last_active,
+                    COUNT(l.id) as total_accesses,
+                    GROUP_CONCAT(DISTINCT l.service) as services
+                 FROM agents a
+                 LEFT JOIN access_logs l ON a.id = l.agent_id
+                 GROUP BY a.id
+                 ORDER BY total_accesses DESC
+                 LIMIT {}",
+                l
+            )
+        } else {
             "SELECT
                 a.id,
                 a.name,
@@ -119,7 +139,10 @@ impl Repository {
              LEFT JOIN access_logs l ON a.id = l.agent_id
              GROUP BY a.id
              ORDER BY total_accesses DESC"
-        )?;
+                .to_string()
+        };
+
+        let mut stmt = conn.prepare(&sql)?;
 
         let stats = stmt
             .query_map([], |row| {
@@ -151,6 +174,10 @@ impl Repository {
     /// Get service statistics
     pub fn get_service_stats(&self) -> Result<Vec<ServiceStats>> {
         let conn = self.conn.lock().unwrap();
+        Self::query_service_stats(&conn)
+    }
+
+    fn query_service_stats(conn: &Connection) -> Result<Vec<ServiceStats>> {
         let mut stmt = conn.prepare(
             "SELECT
                 service,
@@ -183,6 +210,10 @@ impl Repository {
     /// Get recent access logs
     pub fn get_recent_activity(&self, limit: i64) -> Result<Vec<AccessLog>> {
         let conn = self.conn.lock().unwrap();
+        Self::query_recent_activity(&conn, limit)
+    }
+
+    fn query_recent_activity(conn: &Connection, limit: i64) -> Result<Vec<AccessLog>> {
         let mut stmt = conn.prepare(
             "SELECT id, agent_id, agent_name, service, action, success, timestamp, metadata, amount, currency, items, outcome
              FROM access_logs
@@ -236,11 +267,11 @@ impl Repository {
             |row| row.get(0),
         )?;
 
-        drop(conn);
-
-        let top_services = self.get_service_stats()?;
-        let active_agents = self.get_agent_stats()?;
-        let recent_activity = self.get_recent_activity(20)?;
+        // Fetch details using the same connection (single lock)
+        let top_services = Self::query_service_stats(&conn)?;
+        // Limit active agents to top 20 for summary to reduce payload and processing
+        let active_agents = Self::query_agent_stats(&conn, Some(20))?;
+        let recent_activity = Self::query_recent_activity(&conn, 20)?;
 
         Ok(AnalyticsSummary {
             total_agents,
