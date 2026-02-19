@@ -110,6 +110,13 @@ async fn list_services(state: web::Data<AppState>) -> HttpResponse {
     }
 }
 
+// Helper to check rate limit
+fn check_rate_limit(state: &AppState, agent_id: &str) -> Result<(), HttpResponse> {
+    state.rate_limiter.check_limit(agent_id).map_err(|e| {
+        HttpResponse::TooManyRequests().json(e.to_response())
+    })
+}
+
 // Get credential context for a service (what agents see)
 async fn get_context(
     service: web::Path<String>,
@@ -122,6 +129,11 @@ async fn get_context(
         .get("X-Agent-Id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
+
+    // Check rate limit
+    if let Err(resp) = check_rate_limit(&state, agent_id) {
+        return resp;
+    }
 
     let agent_name = req
         .headers()
@@ -242,6 +254,11 @@ async fn report_action(
         .get("X-Agent-Id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
+
+    // Check rate limit
+    if let Err(resp) = check_rate_limit(&state, agent_id) {
+        return resp;
+    }
 
     let agent_name = req
         .headers()
@@ -427,4 +444,62 @@ fn _api_docs_json() -> HttpResponse {
             },
             "documentation": "https://github.com/yourusername/agentvault"
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, web, App};
+    use rusqlite::Connection;
+    use crate::db::schema;
+
+    #[actix_web::test]
+    async fn test_rate_limiting_enforcement() {
+        // Setup in-memory DB
+        let conn = Connection::open_in_memory().unwrap();
+        schema::create_tables(&conn).unwrap();
+        let repo = Arc::new(Repository::new(conn));
+
+        // Setup adapters (empty for test is fine)
+        let adapters = Arc::new(AdapterManager::new().await);
+
+        // Setup rate limiter with very low limit (2 per minute)
+        let rate_limiter = RateLimiter::new(2, 100);
+
+        let state = web::Data::new(AppState {
+            adapters,
+            repo,
+            rate_limiter,
+        });
+
+        let app = test::init_service(
+            App::new()
+                .app_data(state.clone())
+                .configure(configure_routes)
+        ).await;
+
+        // request 1 - should succeed (or 404/503 but not 429)
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_ne!(resp.status(), 429);
+
+        // request 2 - should succeed
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_ne!(resp.status(), 429);
+
+        // request 3 - should fail with 429
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 429, "Should be rate limited on 3rd request");
+    }
 }
