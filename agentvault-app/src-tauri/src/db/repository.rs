@@ -105,8 +105,12 @@ impl Repository {
     }
 
     /// Get all agents with their statistics
-    pub fn get_agent_stats(&self) -> Result<Vec<AgentStats>> {
+    pub fn get_agent_stats(&self, limit: Option<i64>) -> Result<Vec<AgentStats>> {
         let conn = self.conn.lock().unwrap();
+        self.query_agent_stats(&conn, limit)
+    }
+
+    fn query_agent_stats(&self, conn: &Connection, limit: Option<i64>) -> Result<Vec<AgentStats>> {
         let mut stmt = conn.prepare(
             "SELECT
                 a.id,
@@ -118,12 +122,14 @@ impl Repository {
              FROM agents a
              LEFT JOIN access_logs l ON a.id = l.agent_id
              GROUP BY a.id
-             ORDER BY total_accesses DESC"
+             ORDER BY total_accesses DESC
+             LIMIT ?1"
         )?;
 
+        let limit_val = limit.unwrap_or(-1);
         let stats = stmt
-            .query_map([], |row| {
-                let services: String = row.get(5)?;
+            .query_map(params![limit_val], |row| {
+                let services: String = row.get(5).unwrap_or_default();
                 let services_accessed: Vec<String> = if services.is_empty() {
                     vec![]
                 } else {
@@ -151,6 +157,10 @@ impl Repository {
     /// Get service statistics
     pub fn get_service_stats(&self) -> Result<Vec<ServiceStats>> {
         let conn = self.conn.lock().unwrap();
+        self.query_service_stats(&conn)
+    }
+
+    fn query_service_stats(&self, conn: &Connection) -> Result<Vec<ServiceStats>> {
         let mut stmt = conn.prepare(
             "SELECT
                 service,
@@ -183,6 +193,10 @@ impl Repository {
     /// Get recent access logs
     pub fn get_recent_activity(&self, limit: i64) -> Result<Vec<AccessLog>> {
         let conn = self.conn.lock().unwrap();
+        self.query_recent_activity(&conn, limit)
+    }
+
+    fn query_recent_activity(&self, conn: &Connection, limit: i64) -> Result<Vec<AccessLog>> {
         let mut stmt = conn.prepare(
             "SELECT id, agent_id, agent_name, service, action, success, timestamp, metadata, amount, currency, items, outcome
              FROM access_logs
@@ -236,11 +250,9 @@ impl Repository {
             |row| row.get(0),
         )?;
 
-        drop(conn);
-
-        let top_services = self.get_service_stats()?;
-        let active_agents = self.get_agent_stats()?;
-        let recent_activity = self.get_recent_activity(20)?;
+        let top_services = self.query_service_stats(&conn)?;
+        let active_agents = self.query_agent_stats(&conn, Some(20))?;
+        let recent_activity = self.query_recent_activity(&conn, 20)?;
 
         Ok(AnalyticsSummary {
             total_agents,
