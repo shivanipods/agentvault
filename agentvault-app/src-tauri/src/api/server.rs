@@ -129,6 +129,11 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
@@ -248,6 +253,11 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
@@ -427,4 +437,102 @@ fn _api_docs_json() -> HttpResponse {
             },
             "documentation": "https://github.com/yourusername/agentvault"
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, web, App};
+    use rusqlite::Connection;
+
+    #[actix_web::test]
+    async fn test_rate_limiting_enforcement() {
+        // 1. Setup in-memory DB
+        let conn = Connection::open_in_memory().unwrap();
+        schema::create_tables(&conn).unwrap();
+        let repo = Arc::new(Repository::new(conn));
+
+        // 2. Setup adapters (will be empty in test env which is fine)
+        let adapters = Arc::new(AdapterManager::new().await);
+
+        // 3. Setup strict rate limiter (2 req/min)
+        let rate_limiter = RateLimiter::new(2, 100);
+
+        let state = web::Data::new(AppState {
+            adapters,
+            repo,
+            rate_limiter,
+        });
+
+        // 4. Start app
+        let app = test::init_service(
+            App::new()
+                .app_data(state.clone())
+                .configure(configure_routes)
+        ).await;
+
+        // 5. Send requests
+        let req1 = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp1 = test::call_service(&app, req1).await;
+        // Should be ServiceUnavailable (503) because no providers, or 200/404.
+        // But definitely NOT 429.
+        assert_ne!(resp1.status(), 429);
+
+        let req2 = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp2 = test::call_service(&app, req2).await;
+        assert_ne!(resp2.status(), 429);
+
+        // 6. Third request should be blocked
+        let req3 = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp3 = test::call_service(&app, req3).await;
+
+        // This assertion should PASS now, verifying the fix
+        assert_eq!(resp3.status(), 429, "Should be rate limited");
+
+        // 7. Verify report_action is also limited
+        // Reset limits by waiting or just use a new agent ID for clarity,
+        // but here we want to test that the SAME limiter instance is used.
+        // Actually, the limiter is per-agent. Let's use a different agent to verify report_action independently
+        // or just wait? Waiting in tests is flaky.
+        // Let's use a new agent "test-agent-2" and hit report_action 3 times.
+
+        let report_payload = serde_json::json!({
+            "service": "test",
+            "action": "test",
+            "success": true
+        });
+
+        let req4 = test::TestRequest::post()
+            .uri("/api/actions/report")
+            .insert_header(("X-Agent-Id", "test-agent-2"))
+            .set_json(&report_payload)
+            .to_request();
+        let resp4 = test::call_service(&app, req4).await;
+        assert_ne!(resp4.status(), 429);
+
+        let req5 = test::TestRequest::post()
+            .uri("/api/actions/report")
+            .insert_header(("X-Agent-Id", "test-agent-2"))
+            .set_json(&report_payload)
+            .to_request();
+        let resp5 = test::call_service(&app, req5).await;
+        assert_ne!(resp5.status(), 429);
+
+        let req6 = test::TestRequest::post()
+            .uri("/api/actions/report")
+            .insert_header(("X-Agent-Id", "test-agent-2"))
+            .set_json(&report_payload)
+            .to_request();
+        let resp6 = test::call_service(&app, req6).await;
+        assert_eq!(resp6.status(), 429, "Report action should be rate limited");
+    }
 }
