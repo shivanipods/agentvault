@@ -110,18 +110,33 @@ async fn list_services(state: web::Data<AppState>) -> HttpResponse {
     }
 }
 
+// Helper to check rate limits
+fn check_rate_limit(req: &HttpRequest, state: &web::Data<AppState>) -> Result<String, HttpResponse> {
+    let agent_id = req
+        .headers()
+        .get("X-Agent-Id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("anonymous")
+        .to_string();
+
+    if let Err(e) = state.rate_limiter.check_limit(&agent_id) {
+        return Err(HttpResponse::TooManyRequests().json(e.to_response()));
+    }
+
+    Ok(agent_id)
+}
+
 // Get credential context for a service (what agents see)
 async fn get_context(
     service: web::Path<String>,
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> HttpResponse {
-    // Extract agent info from headers
-    let agent_id = req
-        .headers()
-        .get("X-Agent-Id")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("anonymous");
+    // Check rate limit first
+    let agent_id = match check_rate_limit(&req, &state) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
 
     let agent_name = req
         .headers()
@@ -133,9 +148,9 @@ async fn get_context(
         match provider.get_context(&service).await {
             Ok(context) => {
                 // Register agent and log access
-                let _ = state.repo.upsert_agent(agent_id, agent_name, None);
+                let _ = state.repo.upsert_agent(&agent_id, agent_name, None);
                 if let Err(e) = state.repo.log_access(
-                    agent_id,
+                    &agent_id,
                     agent_name,
                     &service,
                     "context",
@@ -149,9 +164,9 @@ async fn get_context(
             }
             Err(e) => {
                 // Register agent and log failed access
-                let _ = state.repo.upsert_agent(agent_id, agent_name, None);
+                let _ = state.repo.upsert_agent(&agent_id, agent_name, None);
                 let _ = state.repo.log_access(
-                    agent_id,
+                    &agent_id,
                     agent_name,
                     &service,
                     "context",
@@ -237,11 +252,11 @@ async fn report_action(
     state: web::Data<AppState>,
     body: web::Json<ActionReport>,
 ) -> HttpResponse {
-    let agent_id = req
-        .headers()
-        .get("X-Agent-Id")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("anonymous");
+    // Check rate limit first
+    let agent_id = match check_rate_limit(&req, &state) {
+        Ok(id) => id,
+        Err(resp) => return resp,
+    };
 
     let agent_name = req
         .headers()
@@ -250,7 +265,7 @@ async fn report_action(
         .unwrap_or("Anonymous Agent");
 
     // Register agent
-    let _ = state.repo.upsert_agent(agent_id, agent_name, None);
+    let _ = state.repo.upsert_agent(&agent_id, agent_name, None);
 
     // Convert items vec to JSON string
     let items_json = body.items.as_ref().map(|items| serde_json::to_string(items).ok()).flatten();
@@ -258,7 +273,7 @@ async fn report_action(
 
     // Log the action
     match state.repo.log_action(
-        agent_id,
+        &agent_id,
         agent_name,
         &body.service,
         &body.action,
