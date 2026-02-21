@@ -185,7 +185,7 @@ async fn analytics_summary(state: web::Data<AppState>) -> HttpResponse {
 
 // Get all agents with statistics
 async fn analytics_agents(state: web::Data<AppState>) -> HttpResponse {
-    match state.repo.get_agent_stats() {
+    match state.repo.get_agent_stats(None) {
         Ok(agents) => HttpResponse::Ok().json(serde_json::json!({
             "agents": agents
         })),
