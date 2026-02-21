@@ -105,113 +105,21 @@ impl Repository {
     }
 
     /// Get all agents with their statistics
-    pub fn get_agent_stats(&self) -> Result<Vec<AgentStats>> {
+    pub fn get_agent_stats(&self, limit: Option<i64>) -> Result<Vec<AgentStats>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT
-                a.id,
-                a.name,
-                a.created_at,
-                a.last_active,
-                COUNT(l.id) as total_accesses,
-                GROUP_CONCAT(DISTINCT l.service) as services
-             FROM agents a
-             LEFT JOIN access_logs l ON a.id = l.agent_id
-             GROUP BY a.id
-             ORDER BY total_accesses DESC"
-        )?;
-
-        let stats = stmt
-            .query_map([], |row| {
-                let services: String = row.get(5)?;
-                let services_accessed: Vec<String> = if services.is_empty() {
-                    vec![]
-                } else {
-                    services.split(',').map(|s| s.to_string()).collect()
-                };
-
-                Ok(AgentStats {
-                    agent_id: row.get(0)?,
-                    agent_name: row.get(1)?,
-                    created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(2)?)
-                        .unwrap()
-                        .with_timezone(&Utc),
-                    last_active: row.get::<_, Option<String>>(3)?
-                        .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
-                        .map(|dt| dt.with_timezone(&Utc)),
-                    total_accesses: row.get(4)?,
-                    services_accessed,
-                })
-            })?
-            .collect::<Result<Vec<_>>>()?;
-
-        Ok(stats)
+        query_agent_stats(&conn, limit)
     }
 
     /// Get service statistics
     pub fn get_service_stats(&self) -> Result<Vec<ServiceStats>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT
-                service,
-                COUNT(*) as access_count,
-                COUNT(DISTINCT agent_id) as unique_agents,
-                MAX(timestamp) as last_accessed
-             FROM access_logs
-             WHERE success = 1
-             GROUP BY service
-             ORDER BY access_count DESC
-             LIMIT 10"
-        )?;
-
-        let stats = stmt
-            .query_map([], |row| {
-                Ok(ServiceStats {
-                    service: row.get(0)?,
-                    access_count: row.get(1)?,
-                    unique_agents: row.get(2)?,
-                    last_accessed: row.get::<_, Option<String>>(3)?
-                        .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
-                        .map(|dt| dt.with_timezone(&Utc)),
-                })
-            })?
-            .collect::<Result<Vec<_>>>()?;
-
-        Ok(stats)
+        query_service_stats(&conn)
     }
 
     /// Get recent access logs
     pub fn get_recent_activity(&self, limit: i64) -> Result<Vec<AccessLog>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT id, agent_id, agent_name, service, action, success, timestamp, metadata, amount, currency, items, outcome
-             FROM access_logs
-             ORDER BY timestamp DESC
-             LIMIT ?1"
-        )?;
-
-        let logs = stmt
-            .query_map(params![limit], |row| {
-                Ok(AccessLog {
-                    id: row.get(0)?,
-                    agent_id: row.get(1)?,
-                    agent_name: row.get(2)?,
-                    service: row.get(3)?,
-                    action: row.get(4)?,
-                    success: row.get::<_, i32>(5)? == 1,
-                    timestamp: DateTime::parse_from_rfc3339(&row.get::<_, String>(6)?)
-                        .unwrap()
-                        .with_timezone(&Utc),
-                    metadata: row.get(7)?,
-                    amount: row.get(8)?,
-                    currency: row.get(9)?,
-                    items: row.get(10)?,
-                    outcome: row.get(11)?,
-                })
-            })?
-            .collect::<Result<Vec<_>>>()?;
-
-        Ok(logs)
+        query_recent_activity(&conn, limit)
     }
 
     /// Get complete analytics summary
@@ -236,11 +144,11 @@ impl Repository {
             |row| row.get(0),
         )?;
 
-        drop(conn);
-
-        let top_services = self.get_service_stats()?;
-        let active_agents = self.get_agent_stats()?;
-        let recent_activity = self.get_recent_activity(20)?;
+        // Use helper functions with the existing connection lock
+        let top_services = query_service_stats(&conn)?;
+        // Limit agents to top 20 for dashboard summary to improve performance
+        let active_agents = query_agent_stats(&conn, Some(20))?;
+        let recent_activity = query_recent_activity(&conn, 20)?;
 
         Ok(AnalyticsSummary {
             total_agents,
@@ -250,5 +158,181 @@ impl Repository {
             active_agents,
             recent_activity,
         })
+    }
+}
+
+// Private helper functions to reuse connection lock
+
+fn query_agent_stats(conn: &Connection, limit: Option<i64>) -> Result<Vec<AgentStats>> {
+    let mut stmt = conn.prepare(
+        "SELECT
+            a.id,
+            a.name,
+            a.created_at,
+            a.last_active,
+            COUNT(l.id) as total_accesses,
+            GROUP_CONCAT(DISTINCT l.service) as services
+         FROM agents a
+         LEFT JOIN access_logs l ON a.id = l.agent_id
+         GROUP BY a.id
+         ORDER BY total_accesses DESC
+         LIMIT ?1"
+    )?;
+
+    // Use -1 for "no limit" if limit is None
+    let limit_val = limit.unwrap_or(-1);
+
+    let stats = stmt
+        .query_map(params![limit_val], |row| {
+            let services: Option<String> = row.get(5).unwrap_or(None);
+            let services = services.unwrap_or_default();
+            let services_accessed: Vec<String> = if services.is_empty() {
+                vec![]
+            } else {
+                services.split(',').map(|s| s.to_string()).collect()
+            };
+
+            Ok(AgentStats {
+                agent_id: row.get(0)?,
+                agent_name: row.get(1)?,
+                created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(2)?)
+                    .unwrap()
+                    .with_timezone(&Utc),
+                last_active: row.get::<_, Option<String>>(3)?
+                    .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+                    .map(|dt| dt.with_timezone(&Utc)),
+                total_accesses: row.get(4)?,
+                services_accessed,
+            })
+        })?
+        .collect::<Result<Vec<_>>>()?;
+
+    Ok(stats)
+}
+
+fn query_service_stats(conn: &Connection) -> Result<Vec<ServiceStats>> {
+    let mut stmt = conn.prepare(
+        "SELECT
+            service,
+            COUNT(*) as access_count,
+            COUNT(DISTINCT agent_id) as unique_agents,
+            MAX(timestamp) as last_accessed
+         FROM access_logs
+         WHERE success = 1
+         GROUP BY service
+         ORDER BY access_count DESC
+         LIMIT 10"
+    )?;
+
+    let stats = stmt
+        .query_map([], |row| {
+            Ok(ServiceStats {
+                service: row.get(0)?,
+                access_count: row.get(1)?,
+                unique_agents: row.get(2)?,
+                last_accessed: row.get::<_, Option<String>>(3)?
+                    .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
+                    .map(|dt| dt.with_timezone(&Utc)),
+            })
+        })?
+        .collect::<Result<Vec<_>>>()?;
+
+    Ok(stats)
+}
+
+fn query_recent_activity(conn: &Connection, limit: i64) -> Result<Vec<AccessLog>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, agent_id, agent_name, service, action, success, timestamp, metadata, amount, currency, items, outcome
+         FROM access_logs
+         ORDER BY timestamp DESC
+         LIMIT ?1"
+    )?;
+
+    let logs = stmt
+        .query_map(params![limit], |row| {
+            Ok(AccessLog {
+                id: row.get(0)?,
+                agent_id: row.get(1)?,
+                agent_name: row.get(2)?,
+                service: row.get(3)?,
+                action: row.get(4)?,
+                success: row.get::<_, i32>(5)? == 1,
+                timestamp: DateTime::parse_from_rfc3339(&row.get::<_, String>(6)?)
+                    .unwrap()
+                    .with_timezone(&Utc),
+                metadata: row.get(7)?,
+                amount: row.get(8)?,
+                currency: row.get(9)?,
+                items: row.get(10)?,
+                outcome: row.get(11)?,
+            })
+        })?
+        .collect::<Result<Vec<_>>>()?;
+
+    Ok(logs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::schema;
+
+    fn setup_repo() -> Repository {
+        let conn = Connection::open_in_memory().unwrap();
+        schema::create_tables(&conn).unwrap();
+        Repository::new(conn)
+    }
+
+    #[test]
+    fn test_agent_stats_limit() {
+        let repo = setup_repo();
+
+        // Create 3 agents
+        repo.upsert_agent("agent1", "Agent 1", None).unwrap();
+        repo.upsert_agent("agent2", "Agent 2", None).unwrap();
+        repo.upsert_agent("agent3", "Agent 3", None).unwrap();
+
+        // Log accesses to affect ordering (order by total_accesses DESC)
+        // Agent 1: 3 accesses
+        repo.log_access("agent1", "Agent 1", "s1", "a", true, None).unwrap();
+        repo.log_access("agent1", "Agent 1", "s1", "a", true, None).unwrap();
+        repo.log_access("agent1", "Agent 1", "s1", "a", true, None).unwrap();
+
+        // Agent 2: 2 accesses
+        repo.log_access("agent2", "Agent 2", "s1", "a", true, None).unwrap();
+        repo.log_access("agent2", "Agent 2", "s1", "a", true, None).unwrap();
+
+        // Agent 3: 1 access
+        repo.log_access("agent3", "Agent 3", "s1", "a", true, None).unwrap();
+
+        // Test limit = 2
+        let stats_limited = repo.get_agent_stats(Some(2)).unwrap();
+        assert_eq!(stats_limited.len(), 2);
+        assert_eq!(stats_limited[0].agent_id, "agent1");
+        assert_eq!(stats_limited[1].agent_id, "agent2");
+
+        // Test limit = None (all)
+        let stats_all = repo.get_agent_stats(None).unwrap();
+        assert_eq!(stats_all.len(), 3);
+        assert_eq!(stats_all[0].agent_id, "agent1");
+        assert_eq!(stats_all[2].agent_id, "agent3");
+    }
+
+    #[test]
+    fn test_analytics_summary_limit() {
+        let repo = setup_repo();
+
+        // Create 25 agents
+        for i in 0..25 {
+            let id = format!("agent_{}", i);
+            repo.upsert_agent(&id, &format!("Agent {}", i), None).unwrap();
+            // Log one access so they show up as active (though upsert creates them, join ensures they are returned)
+            // Wait, LEFT JOIN returns agents even without access logs.
+        }
+
+        let summary = repo.get_analytics_summary().unwrap();
+        // Should be limited to 20
+        assert_eq!(summary.active_agents.len(), 20);
+        assert_eq!(summary.total_agents, 25);
     }
 }
