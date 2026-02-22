@@ -129,6 +129,11 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
@@ -248,6 +253,11 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
@@ -427,4 +437,60 @@ fn _api_docs_json() -> HttpResponse {
             },
             "documentation": "https://github.com/yourusername/agentvault"
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, App};
+    use actix_web::http::StatusCode;
+
+    #[actix_web::test]
+    async fn test_rate_limiting_enforcement() {
+        // Init DB
+        let conn = schema::init_database(None).unwrap();
+        let repo = Arc::new(Repository::new(conn));
+        let adapters = Arc::new(AdapterManager::new().await);
+
+        // Rate limiter with very low limit: 2 requests per minute
+        let rate_limiter = RateLimiter::new(2, 10);
+
+        let state = web::Data::new(AppState {
+            adapters,
+            repo,
+            rate_limiter,
+        });
+
+        let app = test::init_service(
+            App::new()
+                .app_data(state.clone())
+                .configure(configure_routes)
+        ).await;
+
+        // 1st request - should be OK (or ServiceUnavailable if no providers, but NOT TooManyRequests)
+        let req1 = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp1 = test::call_service(&app, req1).await;
+        assert_ne!(resp1.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        // 2nd request - should be OK
+        let req2 = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp2 = test::call_service(&app, req2).await;
+        assert_ne!(resp2.status(), StatusCode::TOO_MANY_REQUESTS);
+
+        // 3rd request - SHOULD be Rate Limited (429)
+        let req3 = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp3 = test::call_service(&app, req3).await;
+
+        // This assertion is expected to PASS now that rate limiting is implemented
+        assert_eq!(resp3.status(), StatusCode::TOO_MANY_REQUESTS, "Should be rate limited on 3rd request");
+    }
 }
