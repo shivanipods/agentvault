@@ -105,8 +105,10 @@ impl Repository {
     }
 
     /// Get all agents with their statistics
-    pub fn get_agent_stats(&self) -> Result<Vec<AgentStats>> {
+    pub fn get_agent_stats(&self, limit: Option<i64>) -> Result<Vec<AgentStats>> {
         let conn = self.conn.lock().unwrap();
+        let limit_val = limit.unwrap_or(-1);
+
         let mut stmt = conn.prepare(
             "SELECT
                 a.id,
@@ -118,16 +120,16 @@ impl Repository {
              FROM agents a
              LEFT JOIN access_logs l ON a.id = l.agent_id
              GROUP BY a.id
-             ORDER BY total_accesses DESC"
+             ORDER BY total_accesses DESC
+             LIMIT ?1"
         )?;
 
         let stats = stmt
-            .query_map([], |row| {
-                let services: String = row.get(5)?;
-                let services_accessed: Vec<String> = if services.is_empty() {
-                    vec![]
-                } else {
-                    services.split(',').map(|s| s.to_string()).collect()
+            .query_map(params![limit_val], |row| {
+                let services: Option<String> = row.get(5)?;
+                let services_accessed: Vec<String> = match services {
+                    Some(s) if !s.is_empty() => s.split(',').map(|s| s.to_string()).collect(),
+                    _ => vec![],
                 };
 
                 Ok(AgentStats {
@@ -239,7 +241,7 @@ impl Repository {
         drop(conn);
 
         let top_services = self.get_service_stats()?;
-        let active_agents = self.get_agent_stats()?;
+        let active_agents = self.get_agent_stats(Some(20))?;
         let recent_activity = self.get_recent_activity(20)?;
 
         Ok(AnalyticsSummary {
@@ -250,5 +252,39 @@ impl Repository {
             active_agents,
             recent_activity,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::schema;
+
+    #[test]
+    fn test_get_agent_stats_limit() {
+        // Setup in-memory DB
+        let conn = schema::init_database(None).expect("Failed to init DB");
+        let repo = Repository::new(conn);
+
+        // Insert 25 agents
+        for i in 0..25 {
+            repo.upsert_agent(
+                &format!("agent-{}", i),
+                &format!("Agent {}", i),
+                Some("Test Agent"),
+            ).expect("Failed to upsert agent");
+        }
+
+        // Test limit 20
+        let stats_limited = repo.get_agent_stats(Some(20)).expect("Failed to get stats");
+        assert_eq!(stats_limited.len(), 20, "Should return exactly 20 agents");
+
+        // Test limit 5
+        let stats_small = repo.get_agent_stats(Some(5)).expect("Failed to get stats");
+        assert_eq!(stats_small.len(), 5, "Should return exactly 5 agents");
+
+        // Test no limit
+        let stats_all = repo.get_agent_stats(None).expect("Failed to get stats");
+        assert_eq!(stats_all.len(), 25, "Should return all 25 agents");
     }
 }
