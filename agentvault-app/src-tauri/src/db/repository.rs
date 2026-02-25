@@ -105,8 +105,10 @@ impl Repository {
     }
 
     /// Get all agents with their statistics
-    pub fn get_agent_stats(&self) -> Result<Vec<AgentStats>> {
+    pub fn get_agent_stats(&self, limit: Option<i64>) -> Result<Vec<AgentStats>> {
         let conn = self.conn.lock().unwrap();
+        let limit_val = limit.unwrap_or(-1);
+
         let mut stmt = conn.prepare(
             "SELECT
                 a.id,
@@ -118,16 +120,16 @@ impl Repository {
              FROM agents a
              LEFT JOIN access_logs l ON a.id = l.agent_id
              GROUP BY a.id
-             ORDER BY total_accesses DESC"
+             ORDER BY total_accesses DESC
+             LIMIT ?1"
         )?;
 
         let stats = stmt
-            .query_map([], |row| {
-                let services: String = row.get(5)?;
-                let services_accessed: Vec<String> = if services.is_empty() {
-                    vec![]
-                } else {
-                    services.split(',').map(|s| s.to_string()).collect()
+            .query_map(params![limit_val], |row| {
+                let services: Option<String> = row.get(5)?;
+                let services_accessed: Vec<String> = match services {
+                    Some(s) if !s.is_empty() => s.split(',').map(|s| s.to_string()).collect(),
+                    _ => vec![],
                 };
 
                 Ok(AgentStats {
@@ -239,7 +241,7 @@ impl Repository {
         drop(conn);
 
         let top_services = self.get_service_stats()?;
-        let active_agents = self.get_agent_stats()?;
+        let active_agents = self.get_agent_stats(Some(20))?;
         let recent_activity = self.get_recent_activity(20)?;
 
         Ok(AnalyticsSummary {
@@ -250,5 +252,62 @@ impl Repository {
             active_agents,
             recent_activity,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::schema;
+    use rusqlite::Connection;
+
+    fn setup_db() -> Repository {
+        let conn = Connection::open_in_memory().unwrap();
+        schema::create_tables(&conn).unwrap();
+        Repository::new(conn)
+    }
+
+    #[test]
+    fn test_get_agent_stats_limit() {
+        let repo = setup_db();
+
+        // Create 5 agents and some activity
+        for i in 0..5 {
+            let id = format!("agent-{}", i);
+            repo.upsert_agent(&id, &format!("Agent {}", i), None).unwrap();
+
+            // Log differing amounts of activity
+            for _ in 0..=i {
+                repo.log_access(&id, &format!("Agent {}", i), "test-service", "test-action", true, None).unwrap();
+            }
+        }
+
+        // Test with limit (calling with Some(3))
+        // Note: This test assumes the method signature has been updated to accept limit
+        let stats = repo.get_agent_stats(Some(3)).unwrap();
+        assert_eq!(stats.len(), 3);
+        assert_eq!(stats[0].agent_id, "agent-4"); // Most active
+        assert_eq!(stats[0].total_accesses, 5);
+
+        // Test with no limit (calling with None)
+        let stats = repo.get_agent_stats(None).unwrap();
+        assert_eq!(stats.len(), 5);
+        assert_eq!(stats[0].total_accesses, 5);
+        assert_eq!(stats[4].total_accesses, 1);
+    }
+
+    #[test]
+    fn test_get_agent_stats_null_services() {
+        let repo = setup_db();
+
+        // Create an agent with NO activity
+        repo.upsert_agent("lazy-agent", "Lazy Agent", None).unwrap();
+
+        // This should not panic or fail
+        let stats = repo.get_agent_stats(None).unwrap();
+        assert_eq!(stats.len(), 1);
+        assert_eq!(stats[0].agent_id, "lazy-agent");
+        assert_eq!(stats[0].total_accesses, 0);
+        assert!(stats[0].services_accessed.is_empty());
     }
 }
