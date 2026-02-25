@@ -129,6 +129,11 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
@@ -248,6 +253,11 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
@@ -427,4 +437,71 @@ fn _api_docs_json() -> HttpResponse {
             },
             "documentation": "https://github.com/yourusername/agentvault"
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, web, App};
+    use std::path::PathBuf;
+
+    #[actix_web::test]
+    async fn test_rate_limiting_enforcement() {
+        // Setup in-memory DB
+        let conn = schema::init_database(Some(PathBuf::from(":memory:"))).unwrap();
+        let repo = Arc::new(Repository::new(conn));
+        let adapters = Arc::new(AdapterManager::new().await);
+
+        // Very strict limits: 2 per minute
+        let rate_limiter = RateLimiter::new(2, 10);
+
+        let state = web::Data::new(AppState {
+            adapters,
+            repo,
+            rate_limiter,
+        });
+
+        let app = test::init_service(
+            App::new()
+                .app_data(state.clone())
+                .configure(configure_routes)
+        ).await;
+
+        // 1. First request - should be OK (or at least not 429)
+        // Note: It returns 503 Service Unavailable if no providers found, which is expected in test env
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_ne!(resp.status(), 429);
+
+        // 2. Second request - should be OK
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_ne!(resp.status(), 429);
+
+        // 3. Third request - should be 429 Too Many Requests
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 429);
+
+        // Check body has retry_after
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert!(body.get("retry_after").is_some());
+
+        // 4. Different agent - should be OK
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "other-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_ne!(resp.status(), 429);
+    }
 }
