@@ -129,6 +129,11 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
@@ -248,6 +253,11 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
@@ -427,4 +437,55 @@ fn _api_docs_json() -> HttpResponse {
             },
             "documentation": "https://github.com/yourusername/agentvault"
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, App};
+
+    #[actix_web::test]
+    async fn test_rate_limiting_enforcement() {
+        // Setup strict rate limiter: 1 req/min
+        let rate_limiter = RateLimiter::new(1, 10);
+
+        // Mock DB using in-memory SQLite
+        let conn = schema::init_database(Some(std::path::PathBuf::from(":memory:"))).unwrap();
+        let repo = Arc::new(Repository::new(conn));
+
+        // Mock adapters (will be empty)
+        let adapters = Arc::new(AdapterManager::new().await);
+
+        let state = web::Data::new(AppState {
+            adapters,
+            repo,
+            rate_limiter,
+        });
+
+        let app = test::init_service(
+            App::new()
+                .app_data(state.clone())
+                .configure(configure_routes)
+        ).await;
+
+        // First request - should succeed (or fail with 404/503 but NOT 429)
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_ne!(resp.status(), 429);
+
+        // Second request - should fail with 429 because limit is 1/min
+        let req = test::TestRequest::get()
+            .uri("/api/context/test-service")
+            .insert_header(("X-Agent-Id", "test-agent"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), 429);
+
+        // Verify response body
+        let body: serde_json::Value = test::read_body_json(resp).await;
+        assert_eq!(body["error"], "rate_limit_exceeded");
+    }
 }
