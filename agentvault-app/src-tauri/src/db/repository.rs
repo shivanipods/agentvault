@@ -105,7 +105,7 @@ impl Repository {
     }
 
     /// Get all agents with their statistics
-    pub fn get_agent_stats(&self) -> Result<Vec<AgentStats>> {
+    pub fn get_agent_stats(&self, limit: Option<i64>) -> Result<Vec<AgentStats>> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT
@@ -118,11 +118,14 @@ impl Repository {
              FROM agents a
              LEFT JOIN access_logs l ON a.id = l.agent_id
              GROUP BY a.id
-             ORDER BY total_accesses DESC"
+             ORDER BY total_accesses DESC
+             LIMIT ?"
         )?;
 
+        let limit_val = limit.unwrap_or(-1);
+
         let stats = stmt
-            .query_map([], |row| {
+            .query_map([limit_val], |row| {
                 let services: String = row.get(5)?;
                 let services_accessed: Vec<String> = if services.is_empty() {
                     vec![]
@@ -239,7 +242,7 @@ impl Repository {
         drop(conn);
 
         let top_services = self.get_service_stats()?;
-        let active_agents = self.get_agent_stats()?;
+        let active_agents = self.get_agent_stats(Some(20))?;
         let recent_activity = self.get_recent_activity(20)?;
 
         Ok(AnalyticsSummary {
@@ -250,5 +253,41 @@ impl Repository {
             active_agents,
             recent_activity,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::schema;
+    use std::path::PathBuf;
+
+    #[test]
+    fn test_get_agent_stats_limit() {
+        // Initialize in-memory database
+        let conn = schema::init_database(Some(PathBuf::from(":memory:"))).unwrap();
+        let repo = Repository::new(conn);
+
+        // Create 10 agents with logs
+        for i in 0..10 {
+            let agent_id = format!("agent-{}", i);
+            let agent_name = format!("Agent {}", i);
+            repo.upsert_agent(&agent_id, &agent_name, None).unwrap();
+
+            // Log an action so they show up in stats (left join would show them anyway, but let's be realistic)
+            repo.log_access(&agent_id, &agent_name, "service-a", "test", true, None).unwrap();
+        }
+
+        // Test with limit 5
+        let stats_limited = repo.get_agent_stats(Some(5)).unwrap();
+        assert_eq!(stats_limited.len(), 5);
+
+        // Test with no limit (should get all 10)
+        let stats_all = repo.get_agent_stats(None).unwrap();
+        assert_eq!(stats_all.len(), 10);
+
+        // Test with limit > total (should get all 10)
+        let stats_more = repo.get_agent_stats(Some(20)).unwrap();
+        assert_eq!(stats_more.len(), 10);
     }
 }
