@@ -1,9 +1,9 @@
-use actix_web::{web, App, HttpServer, HttpResponse, middleware, HttpRequest};
-use actix_cors::Cors;
-use std::sync::Arc;
 use crate::adapters::AdapterManager;
-use crate::db::{Repository, schema};
 use crate::api::rate_limiter::RateLimiter;
+use crate::db::{schema, Repository};
+use actix_cors::Cors;
+use actix_web::{middleware, web, App, HttpRequest, HttpResponse, HttpServer};
+use std::sync::Arc;
 
 pub struct AppState {
     pub adapters: Arc<AdapterManager>,
@@ -50,7 +50,7 @@ pub async fn start_server() -> std::io::Result<()> {
                         actix_web::http::header::HeaderName::from_static("x-agent-name"),
                     ])
                     .supports_credentials()
-                    .max_age(3600)
+                    .max_age(3600),
             )
             .configure(configure_routes)
     })
@@ -60,8 +60,7 @@ pub async fn start_server() -> std::io::Result<()> {
 }
 
 fn configure_routes(cfg: &mut web::ServiceConfig) {
-    cfg
-        .route("/api", web::get().to(api_docs))
+    cfg.route("/api", web::get().to(api_docs))
         .route("/api/health", web::get().to(health))
         .route("/api/providers", web::get().to(list_providers))
         .route("/api/services", web::get().to(list_services))
@@ -101,7 +100,7 @@ async fn list_services(state: web::Data<AppState>) -> HttpResponse {
             })),
             Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
                 "error": e.to_string()
-            }))
+            })),
         }
     } else {
         HttpResponse::ServiceUnavailable().json(serde_json::json!({
@@ -129,19 +128,20 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Sentinel: Rate limit check to prevent DoS attacks
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
                 // Register agent and log access
                 let _ = state.repo.upsert_agent(agent_id, agent_name, None);
-                if let Err(e) = state.repo.log_access(
-                    agent_id,
-                    agent_name,
-                    &service,
-                    "context",
-                    true,
-                    None,
-                ) {
+                if let Err(e) = state
+                    .repo
+                    .log_access(agent_id, agent_name, &service, "context", true, None)
+                {
                     eprintln!("Failed to log access: {}", e);
                 }
 
@@ -179,7 +179,7 @@ async fn analytics_summary(state: web::Data<AppState>) -> HttpResponse {
         Ok(summary) => HttpResponse::Ok().json(summary),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get analytics: {}", e)
-        }))
+        })),
     }
 }
 
@@ -191,7 +191,7 @@ async fn analytics_agents(state: web::Data<AppState>) -> HttpResponse {
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get agent stats: {}", e)
-        }))
+        })),
     }
 }
 
@@ -203,7 +203,7 @@ async fn analytics_activity(state: web::Data<AppState>) -> HttpResponse {
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get activity: {}", e)
-        }))
+        })),
     }
 }
 
@@ -215,7 +215,7 @@ async fn analytics_services(state: web::Data<AppState>) -> HttpResponse {
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get service stats: {}", e)
-        }))
+        })),
     }
 }
 
@@ -249,12 +249,25 @@ async fn report_action(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Sentinel: Rate limit check to prevent DoS attacks
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
 
     // Convert items vec to JSON string
-    let items_json = body.items.as_ref().map(|items| serde_json::to_string(items).ok()).flatten();
-    let metadata_json = body.metadata.as_ref().map(|m| serde_json::to_string(m).ok()).flatten();
+    let items_json = body
+        .items
+        .as_ref()
+        .map(|items| serde_json::to_string(items).ok())
+        .flatten();
+    let metadata_json = body
+        .metadata
+        .as_ref()
+        .map(|m| serde_json::to_string(m).ok())
+        .flatten();
 
     // Log the action
     match state.repo.log_action(
@@ -275,7 +288,7 @@ async fn report_action(
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to log action: {}", e)
-        }))
+        })),
     }
 }
 
@@ -371,9 +384,7 @@ X-Agent-Name: My Agent</pre>
 </html>
 "#;
 
-    HttpResponse::Ok()
-        .content_type("text/html")
-        .body(html)
+    HttpResponse::Ok().content_type("text/html").body(html)
 }
 
 fn _api_docs_json() -> HttpResponse {
@@ -427,4 +438,69 @@ fn _api_docs_json() -> HttpResponse {
             },
             "documentation": "https://github.com/yourusername/agentvault"
         }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use actix_web::{test, App};
+
+    #[actix_web::test]
+    async fn test_rate_limiting_enforcement() {
+        // Initialize an in-memory database
+        let conn = schema::init_database(Some(std::path::PathBuf::from(":memory:")))
+            .expect("Failed to create test database");
+        let repo = Arc::new(Repository::new(conn));
+        let adapters = Arc::new(AdapterManager::new().await);
+
+        // Strict rate limit: 2 per minute
+        let rate_limiter = RateLimiter::new(2, 5);
+
+        let state = web::Data::new(AppState {
+            adapters,
+            repo,
+            rate_limiter,
+        });
+
+        let mut app = test::init_service(
+            App::new()
+                .app_data(state.clone())
+                .configure(configure_routes),
+        )
+        .await;
+
+        let agent_id = "test-agent-limit";
+
+        // Helper function to create a test request
+        let create_req = || {
+            test::TestRequest::get()
+                .uri("/api/context/test-service")
+                .insert_header(("X-Agent-Id", agent_id))
+                .to_request()
+        };
+
+        // First request: Should not return 429 (might be 404 or 503 depending on adapters, but not 429)
+        let resp1 = test::call_service(&mut app, create_req()).await;
+        assert_ne!(
+            resp1.status(),
+            actix_web::http::StatusCode::TOO_MANY_REQUESTS
+        );
+
+        // Second request: Should also not return 429
+        let resp2 = test::call_service(&mut app, create_req()).await;
+        assert_ne!(
+            resp2.status(),
+            actix_web::http::StatusCode::TOO_MANY_REQUESTS
+        );
+
+        // Third request: Should hit the limit and return 429 Too Many Requests
+        let resp3 = test::call_service(&mut app, create_req()).await;
+        assert_eq!(
+            resp3.status(),
+            actix_web::http::StatusCode::TOO_MANY_REQUESTS
+        );
+
+        let body: serde_json::Value = test::read_body_json(resp3).await;
+        assert_eq!(body["error"], "rate_limit_exceeded");
+    }
 }
