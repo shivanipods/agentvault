@@ -1,0 +1,3 @@
+## 2024-05-24 - Precomputing Analytics Metrics to eliminate O(N^3) bottleneck
+**Learning:** React components containing nested array operations (e.g. `.map()` inside which we perform `.filter()` and `.reduce()`) can cause a performance bottleneck as they have an $O(N^2)$ or even $O(N^3)$ complexity, severely impacting the rendering performance of the component, especially if these aggregations are recalculating identical metrics frequently without memoization.
+**Action:** Always refactor and precompute complex array aggregations outside of `.map()` render loops utilizing React's `useMemo` hook to group and map data into $O(1)$ lookup dictionaries. This avoids expensive recalculations on every render.
