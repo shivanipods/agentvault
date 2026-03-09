@@ -1,0 +1,4 @@
+## 2024-05-18 - Missing Rate Limiting on Sensitive API Endpoints
+**Vulnerability:** The API endpoints (`/api/context` and `/api/actions/report`) had rate limiting configured in `AppState` but the `check_limit` method was never actually invoked inside the handlers, leaving the endpoints open to DoS attacks or brute-force requests.
+**Learning:** Rate limiting structs in Actix/Rust require explicit invocation in the handler function if they are not implemented as middleware. Just instantiating the limiter in the application state does not automatically protect routes.
+**Prevention:** When introducing security configurations like rate limiters or authorization managers to the application state, always verify their explicit invocation in the route handlers and write integration tests that assert an HTTP 429 response when limits are exceeded.
