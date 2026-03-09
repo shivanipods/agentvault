@@ -1,0 +1,3 @@
+## 2024-03-09 - Precompute array aggregations to prevent O(N^2) complexity in React renders
+**Learning:** In React components like `AnalyticsView`, computing array aggregations using `.map()` inside the render function can lead to O(N^2) complexity and performance bottlenecks.
+**Action:** Use `useMemo` outside of `.map()` loops to precompute complex aggregations into O(1) lookup dictionaries, thereby optimizing rendering performance.
