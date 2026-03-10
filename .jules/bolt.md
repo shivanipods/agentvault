@@ -1,0 +1,3 @@
+## 2024-03-24 - Optimize complex array aggregations in React components
+**Learning:** O(n*m) complexity in React `.map()` loops can lead to significant performance bottlenecks during render. Precomputing aggregations (like sums) using `useMemo` into lookup dictionaries (e.g., hash maps) transforms the operations to O(n) + O(m) complexity and eliminates redundant calculations.
+**Action:** Always inspect array `.map()` calls inside React render functions. If there are nested `.filter().reduce()` operations iterating over the same datasets repeatedly, lift them into a `useMemo` hook that precomputes the values into constant-time lookups.
