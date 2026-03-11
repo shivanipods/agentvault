@@ -1,0 +1,4 @@
+## 2024-05-18 - Missing Rate Limiting on API Endpoints
+**Vulnerability:** The API endpoints (`get_context` and `report_action`) in `agentvault-app/src-tauri/src/api/server.rs` were missing rate limiting checks.
+**Learning:** Even though the `RateLimiter` component was initialized in `start_server()`, it was never actually checked inside the handler functions. This could lead to DoS attacks by making excessive requests.
+**Prevention:** Ensure that rate limiters configured in the middleware or application state are actually invoked in the route handlers or as middleware, so that restrictions are appropriately enforced.
