@@ -1,6 +1,6 @@
 use crate::db::models::*;
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, Result, params};
+use rusqlite::{params, Connection, Result};
 use std::sync::{Arc, Mutex};
 
 pub struct Repository {
@@ -15,7 +15,12 @@ impl Repository {
     }
 
     /// Register or update an agent
-    pub fn upsert_agent(&self, agent_id: &str, agent_name: &str, description: Option<&str>) -> Result<()> {
+    pub fn upsert_agent(
+        &self,
+        agent_id: &str,
+        agent_name: &str,
+        description: Option<&str>,
+    ) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         let now = Utc::now().to_rfc3339();
 
@@ -23,8 +28,6 @@ impl Repository {
             "INSERT INTO agents (id, name, description, created_at, last_active)
              VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                description = excluded.description,
                 last_active = excluded.last_active",
             params![agent_id, agent_name, description, now],
         )?;
@@ -74,7 +77,9 @@ impl Repository {
         success: bool,
         metadata: Option<String>,
     ) -> Result<()> {
-        self.log_action(agent_id, agent_name, service, action, success, None, None, None, None, metadata)
+        self.log_action(
+            agent_id, agent_name, service, action, success, None, None, None, None, metadata,
+        )
     }
 
     fn _log_access_old(
@@ -118,7 +123,7 @@ impl Repository {
              FROM agents a
              LEFT JOIN access_logs l ON a.id = l.agent_id
              GROUP BY a.id
-             ORDER BY total_accesses DESC"
+             ORDER BY total_accesses DESC",
         )?;
 
         let stats = stmt
@@ -136,7 +141,8 @@ impl Repository {
                     created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(2)?)
                         .unwrap()
                         .with_timezone(&Utc),
-                    last_active: row.get::<_, Option<String>>(3)?
+                    last_active: row
+                        .get::<_, Option<String>>(3)?
                         .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
                         .map(|dt| dt.with_timezone(&Utc)),
                     total_accesses: row.get(4)?,
@@ -161,7 +167,7 @@ impl Repository {
              WHERE success = 1
              GROUP BY service
              ORDER BY access_count DESC
-             LIMIT 10"
+             LIMIT 10",
         )?;
 
         let stats = stmt
@@ -170,7 +176,8 @@ impl Repository {
                     service: row.get(0)?,
                     access_count: row.get(1)?,
                     unique_agents: row.get(2)?,
-                    last_accessed: row.get::<_, Option<String>>(3)?
+                    last_accessed: row
+                        .get::<_, Option<String>>(3)?
                         .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
                         .map(|dt| dt.with_timezone(&Utc)),
                 })
@@ -218,17 +225,11 @@ impl Repository {
     pub fn get_analytics_summary(&self) -> Result<AnalyticsSummary> {
         let conn = self.conn.lock().unwrap();
 
-        let total_agents: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM agents",
-            [],
-            |row| row.get(0),
-        )?;
+        let total_agents: i64 =
+            conn.query_row("SELECT COUNT(*) FROM agents", [], |row| row.get(0))?;
 
-        let total_accesses: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM access_logs",
-            [],
-            |row| row.get(0),
-        )?;
+        let total_accesses: i64 =
+            conn.query_row("SELECT COUNT(*) FROM access_logs", [], |row| row.get(0))?;
 
         let unique_services: i64 = conn.query_row(
             "SELECT COUNT(DISTINCT service) FROM access_logs",
