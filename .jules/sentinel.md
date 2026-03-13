@@ -1,0 +1,4 @@
+## 2024-05-18 - [Overly Permissive CORS Configuration]
+**Vulnerability:** The API server was configured with `.allow_any_origin()`, allowing any web page to access the local AgentVault API.
+**Learning:** While convenient for "agents on any port" during development, this breaks the Same-Origin Policy and allows malicious websites visited by the user to query local credentials or log fake actions.
+**Prevention:** Never use `.allow_any_origin()` when dealing with credentials or sensitive APIs, even for local development. Always explicitly list allowed origins or use a safe dynamic origin checker, such as `allowed_origin_fn` limiting requests to `localhost` or `127.0.0.1`.
