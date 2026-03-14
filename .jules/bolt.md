@@ -1,0 +1,5 @@
+## 2024-05-24 - Avoid O(N*M) calculations in React component mapping loops
+
+**Learning:** When rendering lists that require aggregating data from another list (e.g., calculating total spending per agent or service from a list of activity logs), performing the aggregation using `.filter().reduce()` inside the `.map()` loop results in `O(N*M)` complexity per render. This causes severe performance bottlenecks as the number of items and logs grows.
+
+**Action:** Precompute the aggregated values outside the render loops using `useMemo()`. A single pass over the activity logs (`O(M)`) can populate a dictionary mapping keys to aggregated values. The `.map()` loops can then use `O(1)` dictionary lookups, reducing the overall complexity to `O(N + M)` and preventing unnecessary recalculations during re-renders.
