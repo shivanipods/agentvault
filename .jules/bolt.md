@@ -1,0 +1,3 @@
+## 2024-05-24 - React Array Aggregations
+**Learning:** Complex array aggregations in React components inside mapping loops (like `.filter().reduce()` within a `.map()`) lead to O(N*M) time complexity and severe re-render performance bottlenecks, especially when calculating totals and max values dynamically on every render.
+**Action:** Use `useMemo` to precompute lookups (e.g., `serviceSpendings`, `agentSpendings`, and `totalSpending`) outside of the mapping loops to reduce complexity to O(N). Also, strictly guard against division by zero (e.g., checking `maxSpending > 0`) when using these precomputed values for UI logic like bar chart widths.
