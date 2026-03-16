@@ -23,8 +23,6 @@ impl Repository {
             "INSERT INTO agents (id, name, description, created_at, last_active)
              VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                description = excluded.description,
                 last_active = excluded.last_active",
             params![agent_id, agent_name, description, now],
         )?;
