@@ -44,10 +44,14 @@ impl RateLimiter {
         }
 
         // Remove requests older than 1 minute
-        agent_limits.minute_requests.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+        agent_limits
+            .minute_requests
+            .retain(|t| now.duration_since(*t) < Duration::from_secs(60));
 
         // Remove requests older than 1 hour
-        agent_limits.hour_requests.retain(|t| now.duration_since(*t) < Duration::from_secs(3600));
+        agent_limits
+            .hour_requests
+            .retain(|t| now.duration_since(*t) < Duration::from_secs(3600));
 
         // Check limits
         if agent_limits.minute_requests.len() >= self.requests_per_minute {
@@ -108,8 +112,12 @@ impl RateLimiter {
     }
 
     fn cleanup_old_entries(&self, agent_limits: &mut AgentLimits, now: Instant) {
-        agent_limits.minute_requests.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
-        agent_limits.hour_requests.retain(|t| now.duration_since(*t) < Duration::from_secs(3600));
+        agent_limits
+            .minute_requests
+            .retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+        agent_limits
+            .hour_requests
+            .retain(|t| now.duration_since(*t) < Duration::from_secs(3600));
     }
 
     /// Reset limits for an agent (admin function)
