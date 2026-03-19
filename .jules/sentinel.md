@@ -1,0 +1,4 @@
+## 2024-05-24 - Missing Rate Limiter Enforcement on Sensitive API Endpoints
+**Vulnerability:** The rate limiter (`RateLimiter::new(...)`) was initialized in the `AppState`, but the `check_limit` method was never invoked inside the `get_context` and `report_action` endpoints in `server.rs`, leaving them completely unprotected against automated credential scraping and request spam.
+**Learning:** In Actix architectures within this codebase, initializing a rate limiter object in the application state does not automatically enforce it on routes. It must be explicitly invoked within individual handlers or formally registered as an Actix middleware.
+**Prevention:** Whenever introducing or configuring rate limiting objects in the application state, strictly trace the request flow to ensure the enforcement logic (e.g., `check_limit()`) is actually called in the handlers or via middleware before processing sensitive requests.
