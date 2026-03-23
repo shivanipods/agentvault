@@ -1,0 +1,3 @@
+## 2024-05-01 - Optimizing Complex Array Aggregations Inside Loops
+**Learning:** In React components like `AnalyticsView` (`agentvault-app/src/App.tsx`), placing nested `.filter().reduce()` logic directly within a `.map()` loop (e.g., mapping over agents and filtering all logs to find their spending) results in O(N*M) complexity. This blocks the main thread with unnecessary redundant operations, particularly as logs grow.
+**Action:** Use `useMemo` to pre-calculate aggregations into lookup dictionaries (e.g., `Record<string, number>`) *outside* of the render loop. This transforms O(N*M) complexity to O(N + M), significantly improving rendering performance. Always include safety checks, such as preventing division by zero, when relying on these precalculated totals.
