@@ -218,22 +218,14 @@ impl Repository {
     pub fn get_analytics_summary(&self) -> Result<AnalyticsSummary> {
         let conn = self.conn.lock().unwrap();
 
-        let total_agents: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM agents",
+        // ⚡ Bolt: Consolidate 3 aggregate queries into 1 to reduce SQLite round-trips and mutex lock time
+        let (total_agents, total_accesses, unique_services): (i64, i64, i64) = conn.query_row(
+            "SELECT
+                (SELECT COUNT(*) FROM agents),
+                (SELECT COUNT(*) FROM access_logs),
+                (SELECT COUNT(DISTINCT service) FROM access_logs)",
             [],
-            |row| row.get(0),
-        )?;
-
-        let total_accesses: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM access_logs",
-            [],
-            |row| row.get(0),
-        )?;
-
-        let unique_services: i64 = conn.query_row(
-            "SELECT COUNT(DISTINCT service) FROM access_logs",
-            [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
 
         drop(conn);
