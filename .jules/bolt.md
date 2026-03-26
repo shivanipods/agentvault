@@ -1,0 +1,3 @@
+## 2024-05-18 - Single Multi-Count Query Optimization
+**Learning:** Consolidating multiple independent `SELECT COUNT(*)` queries into a single query using subqueries in the `SELECT` clause (e.g., `SELECT (SELECT COUNT(*) FROM agents), (SELECT COUNT(*) FROM access_logs)...`) is a verified performance optimization for `rusqlite` repositories. It significantly reduces database round-trips and mutex lock contention.
+**Action:** When gathering multiple distinct aggregate metrics from a SQLite database via `rusqlite` in a performance-critical path, always evaluate combining them into a single query using subqueries in the `SELECT` clause.
