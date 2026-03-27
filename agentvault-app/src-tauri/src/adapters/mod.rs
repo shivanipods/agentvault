@@ -29,9 +29,7 @@ impl AdapterManager {
     }
 
     pub fn get_provider(&self, id: &str) -> Option<Arc<dyn CredentialProvider>> {
-        self.providers.iter()
-            .find(|p| p.id() == id)
-            .cloned()
+        self.providers.iter().find(|p| p.id() == id).cloned()
     }
 
     pub fn get_any_provider(&self) -> Option<Arc<dyn CredentialProvider>> {
