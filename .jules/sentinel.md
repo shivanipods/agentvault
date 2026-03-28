@@ -1,0 +1,4 @@
+## 2026-03-28 - Overly Permissive CORS Configuration
+**Vulnerability:** The Actix backend `server.rs` used `.allow_any_origin()` inside `Cors::default()`, allowing any domain to perform cross-origin requests, access the `/api` routes (including returning sensitive credentials and tracking information), and send credentials over the network.
+**Learning:** Hardcoding static allowed localhost origins alongside an `.allow_any_origin()` method incorrectly overrides the restrictive domains intended for development agents on port variants.
+**Prevention:** Always restrict CORS policies strictly to designated origins via explicit configuration lists or using `.allowed_origin_fn()` matching boundaries, avoiding permissive wildcards unless it is a purely public API devoid of credentials or internal action routes.
