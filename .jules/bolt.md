@@ -1,0 +1,3 @@
+## 2024-05-24 - Consolidating Database Count Queries
+**Learning:** In applications using `rusqlite` with SQLite, running multiple independent `SELECT COUNT(*)` queries sequentially causes unnecessary performance overhead due to repeated database round-trips and mutex lock contention on the database connection.
+**Action:** When gathering multiple aggregate counts for summaries or dashboards, consolidate them into a single SQL query using subqueries in the `SELECT` clause (e.g., `SELECT (SELECT COUNT(*) FROM table1), (SELECT COUNT(*) FROM table2)`). This reduces execution time and connection locking overhead.
