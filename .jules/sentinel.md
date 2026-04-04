@@ -1,0 +1,4 @@
+## 2024-04-04 - Missing Rate Limiter Enforcement on API Endpoints
+**Vulnerability:** The rate limiter was initialized in AppState but not actively checked within the `get_context` and `report_action` endpoints in `server.rs`, allowing unauthenticated / unlimited requests that could lead to DoS or brute-force credential attacks.
+**Learning:** In Actix architectures, initializing a rate limiter middleware or object in `AppState` does not automatically enforce it on routes. It must be explicitly invoked (e.g., `state.rate_limiter.check_limit()`) within individual handlers or formally registered as middleware.
+**Prevention:** Always explicitly invoke security checks (like rate limiting) inside route handlers when relying on `AppState` implementations, rather than assuming initialization implies enforcement.
