@@ -1,0 +1,4 @@
+## 2024-04-06 - Missing Rate Limit Enforcement in Actix Handlers
+**Vulnerability:** The rate limiter initialized in `AppState` was not actively enforced on sensitive endpoints (`get_context`, `report_action`), allowing malicious agents to bypass the intended limits and potentially launch a DoS attack on the database (via `upsert_agent`).
+**Learning:** In this codebase's Actix architecture, initializing a rate limiter middleware or object in `AppState` does not automatically enforce it on routes. It must be explicitly invoked (e.g., `state.rate_limiter.check_limit()`) within individual handlers before any database or processing operations.
+**Prevention:** Always verify that newly initialized rate limiters are explicitly invoked within the relevant route handlers or formally registered as application-wide middleware before assuming the limits are enforced.
