@@ -1,0 +1,3 @@
+## 2024-04-08 - Consolidate Independent COUNT Queries
+**Learning:** In rusqlite architectures with shared `Mutex<Connection>`, making multiple independent `conn.query_row` calls for aggregations (like `SELECT COUNT(*)`) sequentially increases lock contention and SQLite round-trip overhead.
+**Action:** Consolidate multiple independent single-value queries into a single query using subqueries in the `SELECT` clause (e.g. `SELECT (SELECT COUNT(*) FROM a), (SELECT COUNT(*) FROM b)`), unpacking into a tuple. This executes in a single database round-trip, significantly reducing latency and lock duration.
