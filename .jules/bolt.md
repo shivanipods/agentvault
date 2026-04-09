@@ -1,0 +1,3 @@
+## 2025-04-09 - SQLite Subquery Consolidation for Concurrent Counts
+**Learning:** Consolidating multiple independent `SELECT COUNT(*)` queries into a single query with subqueries in the `SELECT` clause (e.g., `SELECT (SELECT COUNT(*) FROM agents), (SELECT COUNT(*) FROM access_logs)`) significantly reduces database round-trips and mutex lock contention when using `rusqlite` with SQLite, avoiding potential concurrency bottlenecks.
+**Action:** When aggregating multiple independent metrics from a SQLite database, consolidate them into a single query using subselects instead of executing separate sequential `query_row` calls to minimize mutex hold time.
