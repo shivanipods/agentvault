@@ -1,0 +1,3 @@
+## $(date +%Y-%m-%d) - Optimize Aggregations in React Components
+**Learning:** In the \`agentvault-app\` frontend, nested mapping arrays (e.g., calling \`.map\` with nested \`.filter().reduce()\` on large data sets like \`recent_activity\`) can cause an O(N^2 * M) performance issue on every render.
+**Action:** Extract large aggregation logic out of component rendering loops and use \`useMemo\` hooks to precompute totals (like \`agentSpendings\` and \`serviceSpendings\`), reducing time complexity to O(N + M) and preventing unnecessary CPU cycles on every re-render. Always include division-by-zero checks on these values during rendering.
