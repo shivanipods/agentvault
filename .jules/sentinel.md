@@ -1,0 +1,4 @@
+## 2024-05-24 - Missing Explicit Actix Rate Limiter Enforcement
+**Vulnerability:** The API had a `RateLimiter` instantiated but it was not automatically enforced on endpoints. Since `get_context` and `report_action` perform `upsert_agent` operations before checking limitations, the database was susceptible to a DoS attack from unrestricted access logs and insert queries initiated via the `X-Agent-Id` header.
+**Learning:** Initializing middleware or components (like `RateLimiter`) in `AppState` for an Actix server doesn't globally protect routes unless explicitly invoked or registered as middleware.
+**Prevention:** Always verify rate limiting logic is formally invoked via explicit calls (e.g., `state.rate_limiter.check_limit()`) before any database operations occur on new and existing handlers.
