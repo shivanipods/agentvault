@@ -1,0 +1,3 @@
+## 2024-05-24 - Consolidate independent aggregate queries
+**Learning:** In `rusqlite` repositories protected by an `Arc<Mutex<Connection>>` (e.g., `src-tauri/src/db/repository.rs`), making multiple independent aggregate database queries (like `SELECT COUNT(*)`) sequentially causes unnecessary database round-trips while holding the mutex lock. Because of the lock, parallelizing them with async tasks is ineffective.
+**Action:** Consolidate independent scalar queries into a single query using subqueries in the `SELECT` clause (e.g., `SELECT (SELECT COUNT(*) FROM a), (SELECT COUNT(*) FROM b)`) to reduce round-trips and lock contention duration.
