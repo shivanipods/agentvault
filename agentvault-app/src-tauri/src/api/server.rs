@@ -123,6 +123,10 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
 
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     let agent_name = req
         .headers()
         .get("X-Agent-Name")
@@ -242,6 +246,10 @@ async fn report_action(
         .get("X-Agent-Id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
+
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     let agent_name = req
         .headers()
