@@ -5,8 +5,7 @@ pub const SCHEMA_VERSION: i32 = 1;
 
 pub fn init_database(db_path: Option<PathBuf>) -> Result<Connection> {
     let path = db_path.unwrap_or_else(|| {
-        let mut path = dirs::data_local_dir()
-            .unwrap_or_else(|| PathBuf::from("."));
+        let mut path = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("."));
         path.push("agentvault");
         std::fs::create_dir_all(&path).ok();
         path.push("agentvault.db");
