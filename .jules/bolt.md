@@ -1,0 +1,3 @@
+## 2024-05-24 - Consolidated SQL Queries for Rusqlite
+**Learning:** In rusqlite repositories utilizing `Arc<Mutex<Connection>>` (e.g., `src-tauri/src/db/repository.rs`), parallelizing independent reads with concurrent Tokio tasks is ineffective because database access is serialized by the mutex lock. The primary performance optimization is consolidating independent queries into a single SQL statement using scalar subqueries to reduce round-trips and lock contention duration.
+**Action:** When seeing multiple consecutive `SELECT COUNT(...)` statements under the same lock, combine them into a single `SELECT (SELECT ...), (SELECT ...)` query.
