@@ -1,0 +1,3 @@
+## 2024-06-25 - AnalyticsView re-render array aggregation optimization
+**Learning:** Found complex array aggregations occurring directly in React component mappings inside \`AnalyticsView\`. Specifically, nested \`.filter().reduce()\` calls for \`agentSpending\`, \`serviceSpending\` and \`maxSpending\` inside `.map()` loops caused O(N*M) complexity on every render where N is the number of mapped elements and M is the size of \`recent_activity\`.
+**Action:** Use \`useMemo\` to precompute lookups mapping (e.g. \`agentSpendings\`, \`serviceSpendings\`) in one pass outside of render mappings, replacing O(N*M) lookups with O(N+M) and avoiding continuous heavy re-computation during renders.
