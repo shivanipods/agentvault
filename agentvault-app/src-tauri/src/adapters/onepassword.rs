@@ -1,8 +1,8 @@
+use crate::core::{CredentialContext, CredentialProvider, Credentials};
+use crate::utils::{AgentVaultError, Result};
 use async_trait::async_trait;
-use std::process::Command;
 use std::collections::HashMap;
-use crate::core::{CredentialProvider, Credentials, CredentialContext};
-use crate::utils::{Result, AgentVaultError};
+use tokio::process::Command;
 
 pub struct OnePasswordAdapter;
 
@@ -11,10 +11,11 @@ impl OnePasswordAdapter {
         Self
     }
 
-    fn execute_op(&self, args: &[&str]) -> Result<String> {
+    async fn execute_op(&self, args: &[&str]) -> Result<String> {
         let output = Command::new("op")
             .args(args)
             .output()
+            .await
             .map_err(|e| {
                 // Check if 'op' command is not found
                 if e.kind() == std::io::ErrorKind::NotFound {
@@ -31,7 +32,9 @@ impl OnePasswordAdapter {
             let err = String::from_utf8_lossy(&output.stderr);
 
             // Provide helpful error messages based on common issues
-            let reason = if err.contains("not currently signed in") || err.contains("You are not authenticated") {
+            let reason = if err.contains("not currently signed in")
+                || err.contains("You are not authenticated")
+            {
                 "Not signed in to 1Password CLI. Run: op signin".to_string()
             } else if err.contains("OP_SERVICE_ACCOUNT_TOKEN") {
                 "Service account token not configured. Set OP_SERVICE_ACCOUNT_TOKEN environment variable.".to_string()
@@ -66,7 +69,7 @@ impl CredentialProvider for OnePasswordAdapter {
     }
 
     async fn list_services(&self) -> Result<Vec<String>> {
-        let output = self.execute_op(&["item", "list", "--format=json"])?;
+        let output = self.execute_op(&["item", "list", "--format=json"]).await?;
         let items: Vec<serde_json::Value> = serde_json::from_str(&output)?;
 
         Ok(items
@@ -76,7 +79,10 @@ impl CredentialProvider for OnePasswordAdapter {
     }
 
     async fn has_credentials(&self, service: &str) -> Result<bool> {
-        match self.execute_op(&["item", "get", service, "--format=json"]) {
+        match self
+            .execute_op(&["item", "get", service, "--format=json"])
+            .await
+        {
             Ok(_) => Ok(true),
             Err(_) => Ok(false),
         }
@@ -85,7 +91,7 @@ impl CredentialProvider for OnePasswordAdapter {
     async fn get_context(&self, service: &str) -> Result<CredentialContext> {
         // For service accounts, we need to search across all vaults
         // First try to find the item ID from the list
-        let list_output = self.execute_op(&["item", "list", "--format=json"])?;
+        let list_output = self.execute_op(&["item", "list", "--format=json"]).await?;
         let items: Vec<serde_json::Value> = serde_json::from_str(&list_output)?;
 
         let item_data = items
@@ -99,13 +105,16 @@ impl CredentialProvider for OnePasswordAdapter {
         let item_id = item_data["id"].as_str().unwrap_or(service);
 
         // Get item with vault specified
-        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"])?;
+        let output = self
+            .execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"])
+            .await?;
         let item: serde_json::Value = serde_json::from_str(&output)?;
 
         let username = item["fields"]
             .as_array()
             .and_then(|fields| {
-                fields.iter()
+                fields
+                    .iter()
                     .find(|f| f["id"] == "username" || f["label"] == "username")
                     .and_then(|f| f["value"].as_str())
             })
@@ -122,7 +131,7 @@ impl CredentialProvider for OnePasswordAdapter {
 
     async fn get_credentials(&self, service: &str) -> Result<Credentials> {
         // For service accounts, find the item and vault first
-        let list_output = self.execute_op(&["item", "list", "--format=json"])?;
+        let list_output = self.execute_op(&["item", "list", "--format=json"]).await?;
         let items: Vec<serde_json::Value> = serde_json::from_str(&list_output)?;
 
         let item_data = items
@@ -135,22 +144,28 @@ impl CredentialProvider for OnePasswordAdapter {
         let vault_id = item_data["vault"]["id"].as_str().unwrap_or("");
         let item_id = item_data["id"].as_str().unwrap_or(service);
 
-        let output = self.execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"])?;
+        let output = self
+            .execute_op(&["item", "get", item_id, "--vault", vault_id, "--format=json"])
+            .await?;
         let item: serde_json::Value = serde_json::from_str(&output)?;
 
-        let fields = item["fields"].as_array()
-            .ok_or_else(|| AgentVaultError::CredentialNotFound {
-                service: service.to_string(),
-            })?;
+        let fields =
+            item["fields"]
+                .as_array()
+                .ok_or_else(|| AgentVaultError::CredentialNotFound {
+                    service: service.to_string(),
+                })?;
 
-        let username = fields.iter()
+        let username = fields
+            .iter()
             .find(|f| f["id"] == "username" || f["label"] == "username")
             .and_then(|f| f["value"].as_str())
             .ok_or_else(|| AgentVaultError::CredentialNotFound {
                 service: service.to_string(),
             })?;
 
-        let password = fields.iter()
+        let password = fields
+            .iter()
             .find(|f| f["id"] == "password" || f["type"] == "CONCEALED")
             .and_then(|f| f["value"].as_str())
             .ok_or_else(|| AgentVaultError::CredentialNotFound {
