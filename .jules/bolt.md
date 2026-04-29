@@ -1,0 +1,3 @@
+## 2026-04-29 - O(N^3) Rendering Complexity in React Array Map
+**Learning:** Nested array aggregation operations inside React `.map()` renders (like calculating max spendings across arrays within an already nested `.map()`) can lead to severe performance bottlenecks of O(S^2 * R) operations per render. In this codebase, the complex aggregations directly inside JSX cause noticeable lag for any non-trivial data volumes.
+**Action:** Use `useMemo` hooks to pull all heavy data processing and aggregation (like calculating totals or building lookup dictionaries) OUT of the render body, iterating over large arrays exactly once in O(N) time and using O(1) hash maps inside the JSX `.map()` calls.
