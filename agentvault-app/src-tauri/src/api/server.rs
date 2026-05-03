@@ -1,9 +1,9 @@
-use actix_web::{web, App, HttpServer, HttpResponse, middleware, HttpRequest};
-use actix_cors::Cors;
-use std::sync::Arc;
 use crate::adapters::AdapterManager;
-use crate::db::{Repository, schema};
 use crate::api::rate_limiter::RateLimiter;
+use crate::db::{schema, Repository};
+use actix_cors::Cors;
+use actix_web::{middleware, web, App, HttpRequest, HttpResponse, HttpServer};
+use std::sync::Arc;
 
 pub struct AppState {
     pub adapters: Arc<AdapterManager>,
@@ -50,7 +50,7 @@ pub async fn start_server() -> std::io::Result<()> {
                         actix_web::http::header::HeaderName::from_static("x-agent-name"),
                     ])
                     .supports_credentials()
-                    .max_age(3600)
+                    .max_age(3600),
             )
             .configure(configure_routes)
     })
@@ -60,8 +60,7 @@ pub async fn start_server() -> std::io::Result<()> {
 }
 
 fn configure_routes(cfg: &mut web::ServiceConfig) {
-    cfg
-        .route("/api", web::get().to(api_docs))
+    cfg.route("/api", web::get().to(api_docs))
         .route("/api/health", web::get().to(health))
         .route("/api/providers", web::get().to(list_providers))
         .route("/api/services", web::get().to(list_services))
@@ -84,7 +83,15 @@ async fn health() -> HttpResponse {
 }
 
 // List available credential providers
-async fn list_providers(state: web::Data<AppState>) -> HttpResponse {
+async fn list_providers(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    let agent_id = req
+        .headers()
+        .get("x-agent-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("anonymous");
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
     let providers = state.adapters.list_available();
     HttpResponse::Ok().json(serde_json::json!({
         "providers": providers
@@ -92,7 +99,15 @@ async fn list_providers(state: web::Data<AppState>) -> HttpResponse {
 }
 
 // List all services from available providers
-async fn list_services(state: web::Data<AppState>) -> HttpResponse {
+async fn list_services(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    let agent_id = req
+        .headers()
+        .get("x-agent-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("anonymous");
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.list_services().await {
             Ok(services) => HttpResponse::Ok().json(serde_json::json!({
@@ -101,7 +116,7 @@ async fn list_services(state: web::Data<AppState>) -> HttpResponse {
             })),
             Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
                 "error": e.to_string()
-            }))
+            })),
         }
     } else {
         HttpResponse::ServiceUnavailable().json(serde_json::json!({
@@ -119,7 +134,7 @@ async fn get_context(
     // Extract agent info from headers
     let agent_id = req
         .headers()
-        .get("X-Agent-Id")
+        .get("x-agent-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
 
@@ -129,19 +144,20 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Check rate limit before database operations
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
                 // Register agent and log access
                 let _ = state.repo.upsert_agent(agent_id, agent_name, None);
-                if let Err(e) = state.repo.log_access(
-                    agent_id,
-                    agent_name,
-                    &service,
-                    "context",
-                    true,
-                    None,
-                ) {
+                if let Err(e) = state
+                    .repo
+                    .log_access(agent_id, agent_name, &service, "context", true, None)
+                {
                     eprintln!("Failed to log access: {}", e);
                 }
 
@@ -174,48 +190,80 @@ async fn get_context(
 // Analytics endpoints
 
 // Get complete analytics summary
-async fn analytics_summary(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_summary(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    let agent_id = req
+        .headers()
+        .get("x-agent-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("anonymous");
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
     match state.repo.get_analytics_summary() {
         Ok(summary) => HttpResponse::Ok().json(summary),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get analytics: {}", e)
-        }))
+        })),
     }
 }
 
 // Get all agents with statistics
-async fn analytics_agents(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_agents(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    let agent_id = req
+        .headers()
+        .get("x-agent-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("anonymous");
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
     match state.repo.get_agent_stats() {
         Ok(agents) => HttpResponse::Ok().json(serde_json::json!({
             "agents": agents
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get agent stats: {}", e)
-        }))
+        })),
     }
 }
 
 // Get recent activity log
-async fn analytics_activity(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_activity(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    let agent_id = req
+        .headers()
+        .get("x-agent-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("anonymous");
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
     match state.repo.get_recent_activity(50) {
         Ok(activity) => HttpResponse::Ok().json(serde_json::json!({
             "activity": activity
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get activity: {}", e)
-        }))
+        })),
     }
 }
 
 // Get service statistics
-async fn analytics_services(state: web::Data<AppState>) -> HttpResponse {
+async fn analytics_services(req: HttpRequest, state: web::Data<AppState>) -> HttpResponse {
+    let agent_id = req
+        .headers()
+        .get("x-agent-id")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("anonymous");
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
     match state.repo.get_service_stats() {
         Ok(services) => HttpResponse::Ok().json(serde_json::json!({
             "services": services
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get service stats: {}", e)
-        }))
+        })),
     }
 }
 
@@ -239,7 +287,7 @@ async fn report_action(
 ) -> HttpResponse {
     let agent_id = req
         .headers()
-        .get("X-Agent-Id")
+        .get("x-agent-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
 
@@ -249,12 +297,25 @@ async fn report_action(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Check rate limit before database operations
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
 
     // Convert items vec to JSON string
-    let items_json = body.items.as_ref().map(|items| serde_json::to_string(items).ok()).flatten();
-    let metadata_json = body.metadata.as_ref().map(|m| serde_json::to_string(m).ok()).flatten();
+    let items_json = body
+        .items
+        .as_ref()
+        .map(|items| serde_json::to_string(items).ok())
+        .flatten();
+    let metadata_json = body
+        .metadata
+        .as_ref()
+        .map(|m| serde_json::to_string(m).ok())
+        .flatten();
 
     // Log the action
     match state.repo.log_action(
@@ -275,7 +336,7 @@ async fn report_action(
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to log action: {}", e)
-        }))
+        })),
     }
 }
 
@@ -371,9 +432,7 @@ X-Agent-Name: My Agent</pre>
 </html>
 "#;
 
-    HttpResponse::Ok()
-        .content_type("text/html")
-        .body(html)
+    HttpResponse::Ok().content_type("text/html").body(html)
 }
 
 fn _api_docs_json() -> HttpResponse {
