@@ -23,7 +23,7 @@ pub struct AccessLog {
     // Rich action details
     pub amount: Option<f64>,
     pub currency: Option<String>,
-    pub items: Option<String>, // JSON array of items
+    pub items: Option<String>,   // JSON array of items
     pub outcome: Option<String>, // Detailed outcome message
 }
 
