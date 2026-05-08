@@ -14,7 +14,7 @@ pub struct AppState {
 pub async fn start_server() -> std::io::Result<()> {
     // Initialize database
     let conn = schema::init_database(None)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     let repo = Arc::new(Repository::new(conn));
 
     // Initialize adapters
@@ -119,15 +119,19 @@ async fn get_context(
     // Extract agent info from headers
     let agent_id = req
         .headers()
-        .get("X-Agent-Id")
+        .get("x-agent-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
 
     let agent_name = req
         .headers()
-        .get("X-Agent-Name")
+        .get("x-agent-name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
@@ -239,22 +243,26 @@ async fn report_action(
 ) -> HttpResponse {
     let agent_id = req
         .headers()
-        .get("X-Agent-Id")
+        .get("x-agent-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
 
     let agent_name = req
         .headers()
-        .get("X-Agent-Name")
+        .get("x-agent-name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
 
     // Convert items vec to JSON string
-    let items_json = body.items.as_ref().map(|items| serde_json::to_string(items).ok()).flatten();
-    let metadata_json = body.metadata.as_ref().map(|m| serde_json::to_string(m).ok()).flatten();
+    let items_json = body.items.as_ref().and_then(|items| serde_json::to_string(items).ok());
+    let metadata_json = body.metadata.as_ref().and_then(|m| serde_json::to_string(m).ok());
 
     // Log the action
     match state.repo.log_action(
