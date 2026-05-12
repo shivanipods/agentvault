@@ -119,15 +119,21 @@ async fn get_context(
     // Extract agent info from headers
     let agent_id = req
         .headers()
-        .get("X-Agent-Id")
+        .get("x-agent-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
 
     let agent_name = req
         .headers()
-        .get("X-Agent-Name")
+        .get("x-agent-name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        // SECURITY: Enforce explicit rate limits per agent ID to prevent API abuse and DoS
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
@@ -239,15 +245,21 @@ async fn report_action(
 ) -> HttpResponse {
     let agent_id = req
         .headers()
-        .get("X-Agent-Id")
+        .get("x-agent-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
 
     let agent_name = req
         .headers()
-        .get("X-Agent-Name")
+        .get("x-agent-name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        // SECURITY: Enforce explicit rate limits per agent ID to prevent API abuse and DoS
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
