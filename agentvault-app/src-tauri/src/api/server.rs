@@ -116,16 +116,17 @@ async fn get_context(
     state: web::Data<AppState>,
     req: HttpRequest,
 ) -> HttpResponse {
+    // SECURITY: Fix DoS panic by using lowercase header names
     // Extract agent info from headers
     let agent_id = req
         .headers()
-        .get("X-Agent-Id")
+        .get("x-agent-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
 
     let agent_name = req
         .headers()
-        .get("X-Agent-Name")
+        .get("x-agent-name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
@@ -237,15 +238,16 @@ async fn report_action(
     state: web::Data<AppState>,
     body: web::Json<ActionReport>,
 ) -> HttpResponse {
+    // SECURITY: Fix DoS panic by using lowercase header names
     let agent_id = req
         .headers()
-        .get("X-Agent-Id")
+        .get("x-agent-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("anonymous");
 
     let agent_name = req
         .headers()
-        .get("X-Agent-Name")
+        .get("x-agent-name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
