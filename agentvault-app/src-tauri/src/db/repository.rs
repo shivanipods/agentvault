@@ -16,6 +16,7 @@ impl Repository {
 
     /// Register or update an agent
     pub fn upsert_agent(&self, agent_id: &str, agent_name: &str, description: Option<&str>) -> Result<()> {
+        // SECURITY: Do not overwrite name/description on conflict to prevent IDOR spoofing from untrusted headers
         let conn = self.conn.lock().unwrap();
         let now = Utc::now().to_rfc3339();
 
@@ -23,8 +24,6 @@ impl Repository {
             "INSERT INTO agents (id, name, description, created_at, last_active)
              VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                description = excluded.description,
                 last_active = excluded.last_active",
             params![agent_id, agent_name, description, now],
         )?;
