@@ -1,9 +1,9 @@
-use actix_web::{web, App, HttpServer, HttpResponse, middleware, HttpRequest};
-use actix_cors::Cors;
-use std::sync::Arc;
 use crate::adapters::AdapterManager;
-use crate::db::{Repository, schema};
 use crate::api::rate_limiter::RateLimiter;
+use crate::db::{schema, Repository};
+use actix_cors::Cors;
+use actix_web::{middleware, web, App, HttpRequest, HttpResponse, HttpServer};
+use std::sync::Arc;
 
 pub struct AppState {
     pub adapters: Arc<AdapterManager>,
@@ -42,7 +42,6 @@ pub async fn start_server() -> std::io::Result<()> {
                     .allowed_origin("http://localhost:3456") // API itself
                     .allowed_origin("http://127.0.0.1:1420")
                     .allowed_origin("http://127.0.0.1:3456")
-                    .allow_any_origin() // For local development - agents can be on any port
                     .allowed_methods(vec!["GET", "POST", "DELETE", "OPTIONS"])
                     .allowed_headers(vec![
                         actix_web::http::header::CONTENT_TYPE,
@@ -50,7 +49,7 @@ pub async fn start_server() -> std::io::Result<()> {
                         actix_web::http::header::HeaderName::from_static("x-agent-name"),
                     ])
                     .supports_credentials()
-                    .max_age(3600)
+                    .max_age(3600),
             )
             .configure(configure_routes)
     })
@@ -60,8 +59,7 @@ pub async fn start_server() -> std::io::Result<()> {
 }
 
 fn configure_routes(cfg: &mut web::ServiceConfig) {
-    cfg
-        .route("/api", web::get().to(api_docs))
+    cfg.route("/api", web::get().to(api_docs))
         .route("/api/health", web::get().to(health))
         .route("/api/providers", web::get().to(list_providers))
         .route("/api/services", web::get().to(list_services))
@@ -101,7 +99,7 @@ async fn list_services(state: web::Data<AppState>) -> HttpResponse {
             })),
             Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
                 "error": e.to_string()
-            }))
+            })),
         }
     } else {
         HttpResponse::ServiceUnavailable().json(serde_json::json!({
@@ -134,14 +132,10 @@ async fn get_context(
             Ok(context) => {
                 // Register agent and log access
                 let _ = state.repo.upsert_agent(agent_id, agent_name, None);
-                if let Err(e) = state.repo.log_access(
-                    agent_id,
-                    agent_name,
-                    &service,
-                    "context",
-                    true,
-                    None,
-                ) {
+                if let Err(e) = state
+                    .repo
+                    .log_access(agent_id, agent_name, &service, "context", true, None)
+                {
                     eprintln!("Failed to log access: {}", e);
                 }
 
@@ -179,7 +173,7 @@ async fn analytics_summary(state: web::Data<AppState>) -> HttpResponse {
         Ok(summary) => HttpResponse::Ok().json(summary),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get analytics: {}", e)
-        }))
+        })),
     }
 }
 
@@ -191,7 +185,7 @@ async fn analytics_agents(state: web::Data<AppState>) -> HttpResponse {
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get agent stats: {}", e)
-        }))
+        })),
     }
 }
 
@@ -203,7 +197,7 @@ async fn analytics_activity(state: web::Data<AppState>) -> HttpResponse {
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get activity: {}", e)
-        }))
+        })),
     }
 }
 
@@ -215,7 +209,7 @@ async fn analytics_services(state: web::Data<AppState>) -> HttpResponse {
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to get service stats: {}", e)
-        }))
+        })),
     }
 }
 
@@ -253,8 +247,16 @@ async fn report_action(
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
 
     // Convert items vec to JSON string
-    let items_json = body.items.as_ref().map(|items| serde_json::to_string(items).ok()).flatten();
-    let metadata_json = body.metadata.as_ref().map(|m| serde_json::to_string(m).ok()).flatten();
+    let items_json = body
+        .items
+        .as_ref()
+        .map(|items| serde_json::to_string(items).ok())
+        .flatten();
+    let metadata_json = body
+        .metadata
+        .as_ref()
+        .map(|m| serde_json::to_string(m).ok())
+        .flatten();
 
     // Log the action
     match state.repo.log_action(
@@ -275,7 +277,7 @@ async fn report_action(
         })),
         Err(e) => HttpResponse::InternalServerError().json(serde_json::json!({
             "error": format!("Failed to log action: {}", e)
-        }))
+        })),
     }
 }
 
@@ -371,9 +373,7 @@ X-Agent-Name: My Agent</pre>
 </html>
 "#;
 
-    HttpResponse::Ok()
-        .content_type("text/html")
-        .body(html)
+    HttpResponse::Ok().content_type("text/html").body(html)
 }
 
 fn _api_docs_json() -> HttpResponse {
