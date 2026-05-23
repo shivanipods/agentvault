@@ -129,6 +129,11 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // SECURITY: Enforce rate limits to prevent credential enumeration and API DoS.
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
@@ -248,6 +253,11 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // SECURITY: Enforce rate limits to prevent log spam and database abuse.
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(e.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
