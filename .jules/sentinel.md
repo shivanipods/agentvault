@@ -1,0 +1,4 @@
+## 2026-05-24 - Prevent Rate Limiting Bypass in API Handlers
+**Vulnerability:** The rate limiting logic `state.rate_limiter.check_limit(agent_id)` was missing in core API handlers (`get_context` and `report_action`), rendering the in-memory `RateLimiter` inert and leaving the application vulnerable to Denial of Service (DoS) attacks.
+**Learning:** Initializing security mechanisms (like rate limiters) in application state (`AppState`) does not automatically enforce them on incoming requests. They must be explicitly checked within individual route handlers before processing any actions or accessing the database.
+**Prevention:** When introducing new route handlers or creating security middleware/limiters, ensure that explicit invocations (e.g., `if let Err(e) = state.rate_limiter.check_limit(agent_id)`) are present at the very beginning of the request lifecycle in the handler.
