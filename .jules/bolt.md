@@ -1,0 +1,3 @@
+## 2024-05-18 - Optimize React Render Complexity with useMemo
+**Learning:** Found an O(N*M) performance issue where nested array `.filter().reduce()` and `Math.max` were being executed inside a `.map()` during each render of `AnalyticsView`, blocking the main thread significantly when the `analytics.recent_activity` list is large.
+**Action:** Use `useMemo` to pre-aggregate all values (such as `agentSpendings`, `serviceSpendings`, and `maxServiceSpending`) in a single pass O(N) lookup map, updating the view component logic to read from this precomputed state to drastically reduce re-render calculation costs.
