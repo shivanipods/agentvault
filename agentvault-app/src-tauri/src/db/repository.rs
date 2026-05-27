@@ -19,12 +19,12 @@ impl Repository {
         let conn = self.conn.lock().unwrap();
         let now = Utc::now().to_rfc3339();
 
+        // SECURITY: Prevent IDOR by not overwriting name/description on conflict
+        // Trust only the initial creation, not subsequent headers
         conn.execute(
             "INSERT INTO agents (id, name, description, created_at, last_active)
              VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT(id) DO UPDATE SET
-                name = excluded.name,
-                description = excluded.description,
                 last_active = excluded.last_active",
             params![agent_id, agent_name, description, now],
         )?;
