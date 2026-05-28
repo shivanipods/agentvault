@@ -1,0 +1,3 @@
+## 2024-05-24 - Avoid O(N*M) arrays recalculations in React render functions
+**Learning:** In the `agentvault-app` frontend, `AnalyticsView` aggressively recalculated spending totals across agent properties inside the mapping loop using `.filter().reduce()`. Because `.map()` operates on *every* element, placing an $O(N)$ calculation inside an $O(M)$ loop results in catastrophic $O(N \times M)$ component performance when rendering lists.
+**Action:** Use `useMemo` to precompute lookups (e.g., `agentSpendings`, `serviceSpendings`) across the array using a single $O(N)$ pass, transforming the mapping lookups into $O(1)$ dictionary hits.
