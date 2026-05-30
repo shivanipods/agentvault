@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import './App.css';
 
 const API_BASE = 'http://localhost:3456/api';
@@ -474,6 +474,40 @@ function AnalyticsView() {
     }
   };
 
+  // PERFORMANCE: Pre-calculate aggregations in O(N) instead of O(N*M) inside map loops
+  const { totalSpending, agentSpendings, serviceSpendings, maxServiceSpending } = useMemo(() => {
+    let total = 0;
+    const agentMap: Record<string, number> = {};
+    const serviceMap: Record<string, number> = {};
+    let maxService = 0;
+
+    if (analytics?.recent_activity) {
+      for (const log of analytics.recent_activity) {
+        const amt = log.amount || 0;
+        if (amt) {
+          total += amt;
+
+          if (log.agent_id) {
+            agentMap[log.agent_id] = (agentMap[log.agent_id] || 0) + amt;
+          }
+
+          if (log.service) {
+            serviceMap[log.service] = (serviceMap[log.service] || 0) + amt;
+            if (serviceMap[log.service] > maxService) {
+              maxService = serviceMap[log.service];
+            }
+          }
+        }
+      }
+    }
+    return {
+      totalSpending: total,
+      agentSpendings: agentMap,
+      serviceSpendings: serviceMap,
+      maxServiceSpending: maxService
+    };
+  }, [analytics?.recent_activity]);
+
   if (loading) {
     return (
       <div className="loading-state">
@@ -501,10 +535,7 @@ function AnalyticsView() {
           <div className="metric-content">
             <h3 className="metric-label">Total Spending</h3>
             <p className="metric-value">
-              ${analytics?.recent_activity
-                ?.filter((log: any) => log.amount)
-                .reduce((sum: number, log: any) => sum + (log.amount || 0), 0)
-                .toFixed(2) || '0.00'}
+              ${totalSpending.toFixed(2) || '0.00'}
             </p>
           </div>
         </div>
@@ -530,10 +561,8 @@ function AnalyticsView() {
             <h3 className="section-title">Agents</h3>
             <div className="agents-list">
               {analytics.active_agents.slice(0, 5).map((agent: any) => {
-                // Calculate spending for this agent
-                const agentSpending = analytics?.recent_activity
-                  ?.filter((log: any) => log.agent_id === agent.agent_id && log.amount)
-                  .reduce((sum: number, log: any) => sum + (log.amount || 0), 0) || 0;
+                // PERFORMANCE: Use O(1) lookup instead of O(N) scan
+                const agentSpending = agentSpendings[agent.agent_id] || 0;
 
                 return (
                   <div key={agent.agent_id} className="agent-row">
@@ -555,15 +584,9 @@ function AnalyticsView() {
             <h3 className="section-title">Top Passwords</h3>
             <div className="services-bars">
               {analytics.top_services.slice(0, 5).map((service: any) => {
-                // Calculate spending for this password/service
-                const serviceSpending = analytics?.recent_activity
-                  ?.filter((log: any) => log.service === service.service && log.amount)
-                  .reduce((sum: number, log: any) => sum + (log.amount || 0), 0) || 0;
-                const maxSpending = Math.max(...analytics.top_services.map((s: any) =>
-                  analytics?.recent_activity
-                    ?.filter((log: any) => log.service === s.service && log.amount)
-                    .reduce((sum: number, log: any) => sum + (log.amount || 0), 0) || 0
-                ));
+                // PERFORMANCE: Use O(1) lookup instead of multiple O(N) scans
+                const serviceSpending = serviceSpendings[service.service] || 0;
+                const maxSpending = maxServiceSpending || 1; // Prevent division by zero
 
                 return (
                   <div key={service.service} className="service-bar-item">
