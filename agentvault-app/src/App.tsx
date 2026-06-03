@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import './App.css';
 
 const API_BASE = 'http://localhost:3456/api';
@@ -474,6 +474,18 @@ function AnalyticsView() {
     }
   };
 
+  // PERFORMANCE: Pre-calculate max spending across all top services once,
+  // instead of recalculating it for every single service inside the .map() loop (O(n^2) -> O(n)).
+  const maxSpending = useMemo(() => {
+    if (!analytics?.top_services || !analytics?.recent_activity) return 0;
+    const max = Math.max(...analytics.top_services.map((s: any) =>
+      analytics.recent_activity
+        .filter((log: any) => log.service === s.service && log.amount)
+        .reduce((sum: number, log: any) => sum + (log.amount || 0), 0)
+    ));
+    return isFinite(max) ? max : 0;
+  }, [analytics]);
+
   if (loading) {
     return (
       <div className="loading-state">
@@ -559,11 +571,6 @@ function AnalyticsView() {
                 const serviceSpending = analytics?.recent_activity
                   ?.filter((log: any) => log.service === service.service && log.amount)
                   .reduce((sum: number, log: any) => sum + (log.amount || 0), 0) || 0;
-                const maxSpending = Math.max(...analytics.top_services.map((s: any) =>
-                  analytics?.recent_activity
-                    ?.filter((log: any) => log.service === s.service && log.amount)
-                    .reduce((sum: number, log: any) => sum + (log.amount || 0), 0) || 0
-                ));
 
                 return (
                   <div key={service.service} className="service-bar-item">
@@ -571,7 +578,7 @@ function AnalyticsView() {
                     <div className="service-bar-track">
                       <div
                         className="service-bar-fill"
-                        style={{ width: `${(serviceSpending / maxSpending) * 100}%` }}
+                        style={{ width: `${maxSpending > 0 ? (serviceSpending / maxSpending) * 100 : 0}%` }}
                       ></div>
                     </div>
                     <div className="service-bar-value">${serviceSpending.toFixed(0)}</div>
