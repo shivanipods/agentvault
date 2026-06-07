@@ -37,12 +37,12 @@ pub async fn start_server() -> std::io::Result<()> {
             .wrap(middleware::Logger::default())
             .wrap(
                 Cors::default()
+                    // SECURITY: Avoid allow_any_origin() to prevent cross-origin vulnerabilities.
                     // Allow all localhost origins for local agents (OpenClaw, Fo, etc.)
                     .allowed_origin("http://localhost:1420") // Tauri frontend
                     .allowed_origin("http://localhost:3456") // API itself
                     .allowed_origin("http://127.0.0.1:1420")
                     .allowed_origin("http://127.0.0.1:3456")
-                    .allow_any_origin() // For local development - agents can be on any port
                     .allowed_methods(vec!["GET", "POST", "DELETE", "OPTIONS"])
                     .allowed_headers(vec![
                         actix_web::http::header::CONTENT_TYPE,
