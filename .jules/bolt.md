@@ -1,0 +1,3 @@
+## 2024-05-18 - [Optimizing Render Complexity in App.tsx]
+**Learning:** Using chained array methods like `.filter()`, `.reduce()`, and `.map()` inside React render loops for large or deeply nested datasets (e.g., `analytics.recent_activity` or `analytics.top_services`) creates hidden O(N*M) performance bottlenecks that fire on every re-render.
+**Action:** Always pre-calculate derived metrics (like total spending, per-agent spending, and per-service spending) into HashMaps (`Map<string, number>`) using the `useMemo` hook. This ensures the expensive calculations run only when the underlying data changes, reducing render time and avoiding repeated O(N) scans.
