@@ -1,0 +1,3 @@
+## 2026-06-21 - [Frontend Bottleneck: O(N*M) Rendering Loops]
+**Learning:** Found an O(N*M) performance bottleneck in the `AnalyticsView` React component where derived metrics (spending aggregations) were being repeatedly recalculated via `.filter().reduce()` inside `.map()` render loops (once for agents, twice for top services).
+**Action:** Always pre-calculate derived metrics and aggregations into O(1) HashMaps (`Map<string, number>`) using `useMemo` before rendering lists, rather than recalculating them per-item during the render cycle. This turns O(N*M) bottlenecks into O(N) single-pass calculations.
