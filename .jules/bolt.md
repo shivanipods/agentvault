@@ -1,0 +1,3 @@
+## 2026-06-22 - Pre-calculated derived metrics in React Render loops
+**Learning:** Found O(N*M) rendering bottlenecks inside `agentvault-app` where large arrays were filtered or reduced repeatedly inside `.map()` loops. For example, `agentSpending` and `serviceSpending` were recalculated for every item inside map iterations, resulting in quadratic time complexity during renders, causing sluggish UI updates especially on larger datasets.
+**Action:** Always pre-calculate derived metrics (like spending or activity aggregations) into HashMaps (`Map<string, number>`) using `useMemo` in React, rather than repeatedly calculating them inside render loops.
