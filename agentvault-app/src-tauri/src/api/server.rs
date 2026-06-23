@@ -129,6 +129,13 @@ async fn get_context(
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
 
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(serde_json::json!({
+            "error": e.to_string()
+        }));
+    }
+
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
             Ok(context) => {
@@ -248,6 +255,13 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit
+    if let Err(e) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(serde_json::json!({
+            "error": e.to_string()
+        }));
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
