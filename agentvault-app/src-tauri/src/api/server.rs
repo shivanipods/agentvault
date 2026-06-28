@@ -42,7 +42,7 @@ pub async fn start_server() -> std::io::Result<()> {
                     .allowed_origin("http://localhost:3456") // API itself
                     .allowed_origin("http://127.0.0.1:1420")
                     .allowed_origin("http://127.0.0.1:3456")
-                    .allow_any_origin() // For local development - agents can be on any port
+
                     .allowed_methods(vec!["GET", "POST", "DELETE", "OPTIONS"])
                     .allowed_headers(vec![
                         actix_web::http::header::CONTENT_TYPE,
@@ -128,6 +128,11 @@ async fn get_context(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit before processing request
+    if let Err(rate_limit_err) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(rate_limit_err.to_response());
+    }
 
     if let Some(provider) = state.adapters.get_any_provider() {
         match provider.get_context(&service).await {
@@ -248,6 +253,11 @@ async fn report_action(
         .get("X-Agent-Name")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("Anonymous Agent");
+
+    // Check rate limit before processing report
+    if let Err(rate_limit_err) = state.rate_limiter.check_limit(agent_id) {
+        return HttpResponse::TooManyRequests().json(rate_limit_err.to_response());
+    }
 
     // Register agent
     let _ = state.repo.upsert_agent(agent_id, agent_name, None);
