@@ -42,7 +42,17 @@ pub async fn start_server() -> std::io::Result<()> {
                     .allowed_origin("http://localhost:3456") // API itself
                     .allowed_origin("http://127.0.0.1:1420")
                     .allowed_origin("http://127.0.0.1:3456")
-                    .allow_any_origin() // For local development - agents can be on any port
+                    // Security fix: Restrict CORS to safe local origins to prevent cross-origin attacks
+                    .allowed_origin_fn(|origin, _req_head| {
+                        let origin_str = origin.as_bytes();
+                        if let Ok(s) = std::str::from_utf8(origin_str) {
+                            s.starts_with("http://localhost:")
+                                || s.starts_with("http://127.0.0.1:")
+                                || s == "tauri://localhost"
+                        } else {
+                            false
+                        }
+                    })
                     .allowed_methods(vec!["GET", "POST", "DELETE", "OPTIONS"])
                     .allowed_headers(vec![
                         actix_web::http::header::CONTENT_TYPE,
