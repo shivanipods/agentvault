@@ -1,0 +1,3 @@
+## 2024-05-24 - [Fix Analytics Rendering Bottleneck]
+**Learning:** In the `agentvault-app` frontend, iterating over large arrays to aggregate metrics (like calculating `maxSpending` across `recent_activity` within a `.map` loop over `top_services`) causes an O(N*M) or even O(M^2 * N) performance bottleneck on every render.
+**Action:** When calculating derived metrics from arrays in React render functions, use `useMemo` to pre-calculate these into HashMaps (`Map<string, number>`) in a single O(N) pass, then query the HashMaps inside the `.map` render loops to avoid re-filtering the entire array.
