@@ -1,0 +1,4 @@
+## 2025-07-07 - [Security Enhancement] Implement proper origin validation for Actix-Web CORS
+**Vulnerability:** The API server currently uses `.allow_any_origin()` for CORS configuration to allow local agents to connect. This is overly permissive and exposes the API to cross-origin attacks from arbitrary domains, especially since the API uses `supports_credentials()`. This creates a significant Cross-Site Request Forgery (CSRF) risk.
+**Learning:** `allow_any_origin()` combined with `supports_credentials()` is a dangerous pattern in Actix-Web. While it seems convenient for local development with dynamic ports, it breaks the same-origin policy completely.
+**Prevention:** Instead of `allow_any_origin()`, use `allowed_origin_fn` to explicitly check and allow safe local origins (e.g., `http://localhost:*`, `http://127.0.0.1:*`, or `tauri://localhost`), restricting access to known safe environments while still accommodating dynamic ports.
